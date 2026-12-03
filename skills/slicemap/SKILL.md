@@ -79,9 +79,8 @@ workspace never falls back to another one.
   Slicemap → Connect Slicemap. The browser handles sign-in or registration and
   consent; a single connection opens all selected workspaces. Never look for,
   print or ask the owner to paste tokens or keys.
-- A workspace that is no longer available needs Change workspaces in those
-  settings. An ambiguous project slug needs an explicit workspace/project
-  mapping on the Slicemap page. Do not silently link another workspace.
+- If a linked story’s workspace becomes unavailable, the owner can use Change story or Unlink in the thread row. To restore the original workspace, use Change workspaces in settings. An ambiguous project slug needs an explicit workspace/project
+  mapping on the Slicemap page. If the repository names a different server, leave the map unlinked until the owner selects a project or switches servers.
 - Disconnect revokes access in Slicemap and removes local tokens only after
   the server confirms the revocation. A failed revocation can be retried.
 - The server address is under Advanced; disconnect before changing instances.

@@ -205,3 +205,57 @@ it("still opens a newly linked story when its scoped event arrives before the li
   expect(slot.queryByRole("region", { name: "Story AA-1" })).toBeNull();
   slot.lifecycle.unmount();
 });
+
+it("asks for an explicit project before opening a map from a different server", async () => {
+  const captured = await loadPluginApp(app);
+  const mismatch = ".slicemap.json points to https://other.example.test. The plugin uses https://app.example.test.";
+  const slot = renderSlot(captured.navPanels[0]!, { subPath: "p1" }, { rpc: {
+    status,
+    projects: () => ({ ...projects(null), links: [{ ...projects(null).links[0], slug: null, source: null, fileError: mismatch }] }),
+    board: () => board("alpha"),
+  } });
+  await slot.findByText(mismatch);
+  expect(slot.getByRole("button", { name: /^Link$/ }).hasAttribute("disabled")).toBe(true);
+  expect(slot.queryByText("Alpha story")).toBeNull();
+  expect(slot.inspection.rpcCalls.some((call) => call.method === "board")).toBe(false);
+  slot.lifecycle.unmount();
+});
+
+it("changes an unavailable story from the row, scoped to the selected workspace even with equal project slugs", async () => {
+  const captured = await loadPluginApp(app);
+  const choices = projects(null).slicemapProjects;
+  const slot = renderSlot(captured.threadHeaderRows[0]!, { threadId: "t1" }, { rpc: {
+    thread_story: () => ({ state: "error", number: "OLD-1", message: "Story workspace unavailable.", recoveryProjects: choices }),
+    search_stories: ({ workspace, projectSlug }: { workspace: string; projectSlug: string }) => {
+      expect([workspace, projectSlug]).toEqual(["beta", "demo"]);
+      return { release: "Release", stories: board("beta").stories };
+    },
+    link_story: (input: unknown) => {
+      expect(input).toEqual({ threadId: "t1", workspace: "beta", story: "beta-story" });
+      return linked("beta");
+    },
+  } });
+  fireEvent.click(await slot.findByRole("button", { name: "Change story" }));
+  expect(slot.queryByLabelText("Find a story")).toBeNull();
+  fireEvent.change(slot.getByLabelText("Project for the replacement story"), { target: { value: JSON.stringify(["beta", "demo"]) } });
+  fireEvent.click(await slot.findByRole("button", { name: /BB-1.*Beta story/ }));
+  await slot.findByRole("region", { name: "Story BB-1" });
+  slot.lifecycle.unmount();
+});
+
+it("unlinks from the error row even with no available replacement project", async () => {
+  const captured = await loadPluginApp(app);
+  let unlinked = false;
+  const slot = renderSlot(captured.threadHeaderRows[0]!, { threadId: "t1" }, { rpc: {
+    thread_story: () => unlinked ? { state: "off", reason: "unlinked" } :
+      { state: "error", number: "OLD-1", message: "Story workspace unavailable.", recoveryProjects: [] },
+    unlink_story: () => { unlinked = true; return { ok: true }; },
+  } });
+  fireEvent.click(await slot.findByRole("button", { name: "Change story" }));
+  await slot.findByText(/No available projects/);
+  fireEvent.click(slot.getByRole("button", { name: "Unlink" }));
+  await act(async () => {});
+  expect(slot.queryByText(/Story workspace unavailable/)).toBeNull();
+  expect(unlinked).toBe(true);
+  slot.lifecycle.unmount();
+});

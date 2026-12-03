@@ -212,10 +212,10 @@ function useThreadStory(threadId: string) {
   const storyId = data?.state === "linked" ? data.story.id : null;
   const seq = useRef(0);
   const scope = useRef(0);
-  const refetch = useCallback((clear = false) => {
+  const refetch = useCallback((clear = false, refresh = false) => {
     const mine = ++seq.current;
     if (clear) { ++scope.current; setData(null); }
-    rpc.call("thread_story", { threadId }).then(
+    rpc.call("thread_story", { threadId, refresh }).then(
       (next) => {
         if (mine === seq.current) setData(next);
       },
@@ -278,6 +278,18 @@ function ThreadStoryRow({ threadId }: ExperimentalThreadHeaderRowProps) {
     </button>
   );
 
+  const unlink = () => {
+    setOpen(null);
+    rpc.call("unlink_story", { threadId }).then(() => refetch(), (cause) => {
+      const detail = errorText(cause);
+      if (data.state === "error") setData({ ...data, message: detail });
+      else setData({ state: "error", number: data.state === "linked" ? data.story.number : null, message: detail });
+    });
+  };
+  const pick = async (id: string, workspace: string) => {
+    const next = await rpc.call("link_story", { threadId, story: id, workspace });
+    if (setData(next)) setOpen(next.state === "linked" ? "card" : null);
+  };
   let row: ReactNode;
   if (data.state === "linked") {
     const story = data.story;
@@ -307,15 +319,23 @@ function ThreadStoryRow({ threadId }: ExperimentalThreadHeaderRowProps) {
     row = chip(<span className="text-muted-foreground">No story · Link a story</span>, "Link a Slicemap story", "picker");
   } else {
     row = (
-      <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+      <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <Icon name={MARK} className="size-3.5 shrink-0" />
         <span className="truncate">
           {data.number ? `${data.number}: ` : ""}
           {data.message}
         </span>
-        <Button variant="ghost" size="sm" className="h-6 px-2" onClick={() => refetch()}>
+        <Button variant="ghost" size="sm" className="h-6 px-2" onClick={() => refetch(false, true)}>
           Retry
         </Button>
+        {data.recoveryProjects && (
+          <>
+            <Button variant="ghost" size="sm" className="h-6 px-2" onClick={() => setOpen(open === "picker" ? null : "picker")}>
+              Change story
+            </Button>
+            <Button variant="ghost" size="sm" className="h-6 px-2" onClick={unlink}>Unlink</Button>
+          </>
+        )}
       </span>
     );
   }
@@ -331,10 +351,7 @@ function ThreadStoryRow({ threadId }: ExperimentalThreadHeaderRowProps) {
           source={data.source}
           branch={data.branch}
           onChange={() => setOpen("picker")}
-          onUnlink={() => {
-            setOpen(null);
-            rpc.call("unlink_story", { threadId }).then(() => refetch(), () => refetch());
-          }}
+          onUnlink={unlink}
           onCriteria={updateCriteria}
           onClose={() => setOpen(null)}
         />
@@ -344,17 +361,13 @@ function ThreadStoryRow({ threadId }: ExperimentalThreadHeaderRowProps) {
           rpc={rpc}
           workspace={data.state === "none" ? data.workspace : data.story.workspace}
           projectSlug={data.state === "none" ? data.projectSlug : (data.story.projectSlug ?? "")}
-          onPick={(number, workspace) =>
-            rpc.call("link_story", { threadId, story: number, workspace }).then(
-              (next) => {
-                if (setData(next)) setOpen(next.state === "linked" ? "card" : null);
-              },
-              (cause) => setData({ state: "error", message: errorText(cause), number }),
-            )
-          }
+          onPick={pick}
           onClose={() => setOpen(null)}
         />
       ) : null}
+      {open === "picker" && data.state === "error" && data.recoveryProjects && (
+        <RecoveryStoryPicker rpc={rpc} projects={data.recoveryProjects} onPick={pick} onClose={() => setOpen(null)} />
+      )}
     </div>
   );
 }
@@ -541,19 +554,40 @@ function StoryCard({
   );
 }
 
+interface PickerActions {
+  rpc: Rpc;
+  onPick: (storyId: string, workspace: string) => Promise<void>;
+  onClose: () => void;
+}
+
+function RecoveryStoryPicker({ projects, ...actions }: PickerActions & { projects: SlicemapProject[] }) {
+  const [choice, setChoice] = useState("");
+  const keyOf = (p: SlicemapProject) => JSON.stringify([p.workspace, p.slug]);
+  const selected = projects.length === 1 ? projects[0] : projects.find((p) => keyOf(p) === choice);
+  return (
+    <div className="grid gap-2">
+      {projects.length > 1 && (
+        <label className="mx-3 grid gap-1 text-xs">
+          Project for the replacement story
+          <select value={selected ? keyOf(selected) : ""} onChange={(event) => setChoice(event.target.value)} className="h-9 rounded-md border border-input bg-card px-2">
+            <option value="">Choose a project…</option>
+            {projects.map((p) => <option key={keyOf(p)} value={keyOf(p)}>{p.workspaceName} / {p.name} ({p.workspace}/{p.slug})</option>)}
+          </select>
+        </label>
+      )}
+      {projects.length === 0 && <p className="mx-3 mb-2 text-xs">No available projects. Check your connection in Slicemap settings and retry.</p>}
+      {selected && <StoryPicker key={keyOf(selected)} {...actions} workspace={selected.workspace} projectSlug={selected.slug} />}
+    </div>
+  );
+}
+
 function StoryPicker({
   rpc,
   workspace,
   projectSlug,
   onPick,
   onClose,
-}: {
-  rpc: Rpc;
-  workspace: string;
-  projectSlug: string;
-  onPick: (number: string, workspace: string) => void;
-  onClose: () => void;
-}) {
+}: PickerActions & { workspace: string; projectSlug: string }) {
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{ stories: StoryRow[]; release: string | null } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -612,7 +646,7 @@ function StoryPicker({
             <li key={story.id}>
               <button
                 type="button"
-                onClick={() => onPick(story.number, workspace)}
+                onClick={() => onPick(story.id, workspace).catch((cause) => setError(errorText(cause)))}
                 className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm hover:bg-state-hover focus-visible:bg-state-hover focus-visible:outline-none"
               >
                 <Num className="w-14 shrink-0 text-muted-foreground">{story.number}</Num>
@@ -871,6 +905,7 @@ function ProjectChooser({
       <label htmlFor="slicemap-project" className="text-sm font-medium">
         Slicemap project for {link.bbProjectName}
       </label>
+      {link.fileError && <p role="status" className="text-sm text-foreground">{link.fileError}</p>}
       <div className="flex flex-wrap gap-2">
         <select
           id="slicemap-project"
@@ -898,10 +933,11 @@ function ProjectChooser({
           </Button>
         ) : null}
       </div>
-      <p className="text-xs text-muted-foreground">
-        A repository with a .slicemap.json file links automatically. Ask your Slicemap agent to set up the project if you need one.
-      </p>
-      {link.fileError ? <p className="text-xs text-muted-foreground">{link.fileError}</p> : null}
+      {!link.fileError && (
+        <p className="text-xs text-muted-foreground">
+          A repository with a .slicemap.json file links automatically. Ask your Slicemap agent to set up the project if you need one.
+        </p>
+      )}
       {error ? (
         <p role="alert" className="text-xs text-destructive">
           {error}

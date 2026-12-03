@@ -4,6 +4,7 @@ Slicemap inside bb: every thread knows which story of your product map it works 
 
 - A row under each thread's header with the story number, title, stage and how many acceptance criteria are done.
 - Click it for the story card: criteria you can tick, the current stage checklist, linked notes, estimate and actual minutes, Open in Slicemap, Change story and Unlink.
+- If the linked workspace becomes unavailable, use Change story in the row to pick a replacement from an available project, or Unlink to remove the link.
 - A thread without a story offers Link a story: the active release first, or search the whole map by number or title.
 - A Slicemap page in the sidebar: per bb project, the stories of a release grouped by stage, the next story, and Start thread, which opens a thread with your prompt (by default, load the Slicemap `sm-walk` skill for the selected story and workspace) already linked to the story.
 - Choices inside the conversation. A simple question has buttons. For a comparison you can change the criteria weights, see the ranking update and send your choice to the same thread.
@@ -20,4 +21,4 @@ Slicemap inside bb: every thread knows which story of your product map it works 
 
 - Connect Slicemap once through the browser in the plugin settings and select your workspaces. Tokens stay on the local bb server and renew automatically. Use Change workspaces to choose again, or Disconnect to revoke access.
 - The Slicemap instance must provide browser sign-in with dynamic client registration and PKCE S256. The default server is app.slicemap.dev; an address override lives in the closed Advanced settings.
-- bb projects find their Slicemap project through `.slicemap.json` in the repository (created when you ask your Slicemap agent to link the repository), or you choose it on the Slicemap page.
+- bb projects find their Slicemap project through `.slicemap.json` in the repository (created when you ask your Slicemap agent to link the repository), or you choose it on the Slicemap page. If the file names a different server, the page asks you to choose before opening a map.

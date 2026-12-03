@@ -67,6 +67,14 @@ export type StoryView = z.infer<typeof storySchema>;
 const linkSourceSchema = z.enum(["manual", "spawn", "branch", "title"]);
 export type LinkSource = z.infer<typeof linkSourceSchema>;
 
+const slicemapProjectSchema = z.object({
+  workspace: z.string(),
+  workspaceName: z.string(),
+  slug: z.string(),
+  name: z.string(),
+});
+export type SlicemapProject = z.infer<typeof slicemapProjectSchema>;
+
 const threadStorySchema = z.discriminatedUnion("state", [
   // Not configured, or the thread's project is not tied to a Slicemap project
   // and the thread has no story: the header row takes no space.
@@ -78,7 +86,10 @@ const threadStorySchema = z.discriminatedUnion("state", [
     source: linkSourceSchema,
     branch: z.string().nullable(),
   }),
-  z.object({ state: z.literal("error"), message: z.string(), number: z.string().nullable() }),
+  z.object({
+    state: z.literal("error"), message: z.string(), number: z.string().nullable(),
+    recoveryProjects: z.array(slicemapProjectSchema).optional(),
+  }),
 ]);
 export type ThreadStory = z.infer<typeof threadStorySchema>;
 
@@ -112,14 +123,6 @@ const projectLinkSchema = z.object({
   fileError: z.string().nullable(),
 });
 export type ProjectLink = z.infer<typeof projectLinkSchema>;
-
-const slicemapProjectSchema = z.object({
-  workspace: z.string(),
-  workspaceName: z.string(),
-  slug: z.string(),
-  name: z.string(),
-});
-export type SlicemapProject = z.infer<typeof slicemapProjectSchema>;
 
 const boardSchema = z.object({
   workspace: z.string(),
@@ -169,7 +172,7 @@ export const rpcContract = defineRpcContract({
   disconnect: { input: z.null(), output: z.object({ ok: z.literal(true) }) },
   save_preferences: { input: preferencesSchema, output: z.object({ ok: z.literal(true) }) },
   thread_story: {
-    input: z.object({ threadId: z.string().min(1) }),
+    input: z.object({ threadId: z.string().min(1), refresh: z.boolean().optional() }),
     output: threadStorySchema,
   },
   link_story: {
@@ -289,6 +292,12 @@ export default async function plugin(bb: BbPluginApi) {
   );
   let current = await loadConnectionPreferences(bb);
 
+  // Older manual mappings and thread links were saved without a server.
+  const legacyKey = "legacy-link-server";
+  const savedLegacyServer = await bb.storage.kv.get<string>(legacyKey);
+  const legacyServer = savedLegacyServer ?? current.appUrl;
+  if (!savedLegacyServer) await bb.storage.kv.set(legacyKey, legacyServer);
+
   const workspacesCache = cache<{ workspaces: Workspace[]; errors: string[] }>(5 * 60_000);
   const storyCache = cache<Json>(20_000);
   const boardCache = cache<Json>(60_000);
@@ -329,6 +338,12 @@ export default async function plugin(bb: BbPluginApi) {
       return { workspaces: found.map((ws) => ({ ...ws, multiple })), errors: [] };
     });
   }
+  function availableProjects(spaces: Workspace[]): SlicemapProject[] {
+    return spaces.flatMap((ws) => ws.projects.map((p) => ({
+      workspace: ws.slug, workspaceName: ws.name, slug: p.slug, name: p.name,
+    })));
+  }
+
   async function workspaceBySlug(slug: string): Promise<Workspace> {
     const ws = (await workspaces()).workspaces.find((w) => w.slug === slug);
     if (!ws) throw new SlicemapError("workspace_unavailable", `Workspace ${slug} is not available. Use Change workspaces in the plugin settings.`);
@@ -531,9 +546,13 @@ export default async function plugin(bb: BbPluginApi) {
         const slug = str(parsed?.projectSlug);
         if (slug === null) return { slug: null, error: ".slicemap.json has no projectSlug." };
         const fileUrl = str(parsed?.url);
-        const wanted = appUrl();
-        if (fileUrl && wanted && normalizeAppUrl(fileUrl) !== wanted) {
-          return { slug, error: `.slicemap.json points to ${fileUrl}; the plugin uses ${wanted}.` };
+        if (parsed && "url" in parsed) {
+          const base = fileUrl && normalizeAppUrl(fileUrl);
+          if (!base) return { slug: null, error: ".slicemap.json has an invalid server address." };
+          if (base !== appUrl()) return {
+            slug: null,
+            error: `.slicemap.json points to ${base}. The plugin uses ${appUrl()}. Choose a project here to link it manually, or change the server in Settings.`,
+          };
         }
         return { slug, error: null };
       } catch {
@@ -543,7 +562,8 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   async function projectLink(project: BbProject): Promise<ProjectLink> {
-    const manual = await bb.storage.kv.get<{ slug: string; workspace?: string }>(`project-link:${project.id}`);
+    const saved = await bb.storage.kv.get<{ slug: string; workspace?: string; server?: string }>(`project-link:${project.id}`);
+    const manual = (saved?.server ?? legacyServer) === appUrl() ? saved : null;
     const file = await fileLink(project);
     const slug = manual?.slug ?? file.slug;
     const ws = slug && configured() ? await workspaceForProject(slug, manual?.workspace).catch(() => null) : null;
@@ -559,6 +579,8 @@ export default async function plugin(bb: BbPluginApi) {
   }
 
   async function projectLinkById(bbProjectId: string): Promise<ProjectLink | null> {
+    // The catalog is cached, but opening or acting on a project must honor the file on disk now.
+    fileLinkCache.drop(bbProjectId);
     const project = (await bbProjects()).find((p) => p.id === bbProjectId);
     return project ? projectLink(project) : null;
   }
@@ -579,6 +601,7 @@ export default async function plugin(bb: BbPluginApi) {
     workspace: string | null;
     source: LinkSource | null;
     branch: string | null;
+    server: string;
     unlinked: boolean;
   }
 
@@ -591,6 +614,7 @@ export default async function plugin(bb: BbPluginApi) {
       workspace: str(meta.workspace),
       source: source.success ? source.data : null,
       branch: str(meta.branch),
+      server: str(meta.server) ?? legacyServer,
       unlinked: meta.unlinked === true,
     };
   }
@@ -603,7 +627,7 @@ export default async function plugin(bb: BbPluginApi) {
   ) {
     await bb.sdk.threads.updatePluginMetadata({
       threadId,
-      set: { storyId: link.id, number: link.number, workspace: link.workspace, source, branch },
+      set: { storyId: link.id, number: link.number, workspace: link.workspace, server: appUrl(), source, branch },
       remove: ["unlinked"],
     });
   }
@@ -638,7 +662,19 @@ export default async function plugin(bb: BbPluginApi) {
       target ? { state: "none", workspace: target.ws.slug, projectSlug: target.projectSlug } : { state: "off", reason };
 
     const linked = async (ref: string, source: LinkSource): Promise<ThreadStory> => {
+      let spaces: Workspace[] = [];
+      const unavailable = (message: string): ThreadStory => ({
+        state: "error", number: meta.number, message, recoveryProjects: availableProjects(spaces),
+      });
       try {
+        spaces = (await workspaces()).workspaces;
+        if (meta.server !== appUrl()) return unavailable("This story is linked to another Slicemap server.");
+        if (meta.workspace && !spaces.some((ws) => ws.slug === meta.workspace)) {
+          return unavailable("Story workspace unavailable. Use Change workspaces to restore access.");
+        }
+        if (!target && (source === "branch" || source === "title")) {
+          return unavailable("The linked project is unavailable. Check it on the Slicemap page.");
+        }
         const found = await findStory(ref, {
           workspace: meta.workspace ?? target?.ws.slug,
           projectSlug: target?.projectSlug,
@@ -646,7 +682,12 @@ export default async function plugin(bb: BbPluginApi) {
         });
         return { state: "linked", story: storyView(found.ws, found.story, found.projectSlug), source, branch: ctx.branch };
       } catch (cause) {
-        return { state: "error", message: message(cause), number: meta.number };
+        if (cause instanceof SlicemapError && cause.code === "not_found") return unavailable("The linked story is no longer available.");
+        if (cause instanceof SlicemapError && ["forbidden", "not_allowed", "http_403"].includes(cause.code)) {
+          workspacesCache.drop();
+          spaces = await workspaces().then((result) => result.workspaces, () => []);
+        }
+        return unavailable(message(cause));
       }
     };
 
@@ -684,7 +725,7 @@ export default async function plugin(bb: BbPluginApi) {
       // A branch or title link whose branch or title has moved on.
       await bb.sdk.threads.updatePluginMetadata({
         threadId,
-        remove: ["storyId", "number", "workspace", "source", "branch"],
+        remove: ["storyId", "number", "workspace", "server", "source", "branch"],
       });
     }
     return none("project_not_linked");
@@ -710,7 +751,7 @@ export default async function plugin(bb: BbPluginApi) {
     await bb.sdk.threads.updatePluginMetadata({
       threadId,
       set: { unlinked: true },
-      remove: ["storyId", "number", "workspace", "source", "branch"],
+      remove: ["storyId", "number", "workspace", "server", "source", "branch"],
     });
     bb.realtime.publish(CHANGED, { threadId });
   }
@@ -730,7 +771,7 @@ export default async function plugin(bb: BbPluginApi) {
       const rows = await bb.sdk.threads.experimental_listPluginMetadata({ threadIds: ids.slice(start, start + 200) });
       for (const row of rows.threads) {
         const storyId = str(row.metadata.storyId);
-        if (!storyId || row.metadata.unlinked === true) continue;
+        if (!storyId || row.metadata.unlinked === true || (row.metadata.server ?? legacyServer) !== appUrl()) continue;
         const thread = byId.get(row.threadId);
         (result[storyId] ??= []).push({
           threadId: row.threadId,
@@ -745,7 +786,7 @@ export default async function plugin(bb: BbPluginApi) {
   async function board(bbProjectId: string, release: string | null, refresh: boolean): Promise<Board> {
     const link = await projectLinkById(bbProjectId);
     if (!link?.slug) {
-      throw new SlicemapError("project_not_linked", "Choose the Slicemap project for this bb project first.");
+      throw new SlicemapError("project_not_linked", link?.fileError ?? "Choose the Slicemap project for this bb project first.");
     }
     if (!link.workspace) {
       throw new SlicemapError(
@@ -826,7 +867,7 @@ export default async function plugin(bb: BbPluginApi) {
         environment: { type: "project-default" },
         prompt: fillPromptTemplate(String(current.startPrompt ?? ""), { number, title, workspace: target.ws.slug }),
         title: `${number} · ${title}`.slice(0, 200),
-        pluginMetadata: { storyId: id, number, workspace: target.ws.slug, source: "spawn", branch: null },
+        pluginMetadata: { storyId: id, number, workspace: target.ws.slug, server: appUrl(), source: "spawn", branch: null },
       } as never),
     );
     const threadId = str(created?.id) ?? str(asRecord(created?.thread)?.id);
@@ -871,7 +912,10 @@ export default async function plugin(bb: BbPluginApi) {
         return { configured: true, appUrl: base, workspaces: [], errors: [message(cause)] };
       }
     },
-    thread_story: ({ threadId }) => threadStory(threadId),
+    thread_story: ({ threadId, refresh }) => {
+      if (refresh) { workspacesCache.drop(); storyCache.drop(); fileLinkCache.drop(); }
+      return threadStory(threadId);
+    },
     link_story: ({ threadId, story, workspace }) => linkStory(threadId, story, workspace),
     unlink_story: async ({ threadId }) => {
       await unlinkStory(threadId);
@@ -908,9 +952,7 @@ export default async function plugin(bb: BbPluginApi) {
       const found = configured() ? ((await workspaces().catch(() => null))?.workspaces ?? []) : [];
       return {
         links,
-        slicemapProjects: found.flatMap((ws) =>
-          ws.projects.map((p) => ({ workspace: ws.slug, workspaceName: ws.name, slug: p.slug, name: p.name })),
-        ),
+        slicemapProjects: availableProjects(found),
       };
     },
     set_project_link: async ({ bbProjectId, link }) => {
@@ -921,7 +963,7 @@ export default async function plugin(bb: BbPluginApi) {
         }
       }
       if (link === null) await bb.storage.kv.delete(`project-link:${bbProjectId}`);
-      else await bb.storage.kv.set(`project-link:${bbProjectId}`, link);
+      else await bb.storage.kv.set(`project-link:${bbProjectId}`, { ...link, server: appUrl() });
       const result = await projectLinkById(bbProjectId);
       if (!result) throw new SlicemapError("not_found", "No such bb project.");
       bb.realtime.publish(CHANGED, {});

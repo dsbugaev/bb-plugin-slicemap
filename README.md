@@ -7,7 +7,7 @@ A [bb](https://getbb.app) plugin for [Slicemap](https://slicemap.dev): each thre
 Install the release from GitHub:
 
 ```sh
-bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.2.0
+bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.2.1
 ```
 
 Open **Settings → Plugins → Slicemap → Connect Slicemap**. Sign in or register

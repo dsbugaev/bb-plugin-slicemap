@@ -6,7 +6,7 @@ import { createFakePluginHost, experimental_scanPublicSdkOnly } from "@get-bb/pl
 import plugin from "../server.ts";
 import { oauthFixture } from "./fixtures/oauth-server.ts";
 
-async function setup(t: TestContext) {
+async function setup(t: TestContext, fileServer?: string | (() => string | undefined)) {
   const fixture = await oauthFixture();
   t.after(() => fixture.close());
   let metadata: Record<string, unknown> = {};
@@ -14,7 +14,7 @@ async function setup(t: TestContext) {
     pluginId: "slicemap",
     sdk: {
       projects: { list: async () => [{ id: "p1", name: "My project", sources: [{ isDefault: true, hostId: "h1", path: "/fixture" }] }] },
-      files: { read: async () => ({ content: JSON.stringify({ projectSlug: "project-a", url: fixture.base }) }) },
+      files: { read: async () => ({ content: JSON.stringify({ projectSlug: "project-a", url: (typeof fileServer === "function" ? fileServer() : fileServer) ?? fixture.base }) }) },
       threads: {
         get: async () => ({ thread: { id: "t1", projectId: "p1", title: "AA-1: implementation", environmentId: null } }),
         getPluginMetadata: async () => metadata,
@@ -105,6 +105,79 @@ test("ambiguous project slugs require an explicit workspace; removed selections 
   assert.equal((await harness.behavior.callRpc("projects", null) as any).links[0].workspace, null);
   await assert.rejects(harness.behavior.callRpc("board", { bbProjectId: "p1", release: null }), /Choose the workspace/);
   await assert.rejects(harness.behavior.callRpc("link_story", { threadId: "t1", story: "BB-1", workspace: "beta" }));
+});
+
+test("a file naming another server cannot open the same slug or start a thread without an explicit project choice", async (t) => {
+  const { fixture, harness, connect } = await setup(t, "https://other.example.test");
+  await connect();
+  const { links } = await harness.behavior.callRpc("projects", null) as any;
+  assert.equal(links[0].slug, null);
+  assert.equal(links[0].workspace, null);
+  assert.match(links[0].fileError, /other.example.test/);
+  await assert.rejects(harness.behavior.callRpc("board", { bbProjectId: "p1", release: null }), /other.example.test/);
+  await assert.rejects(harness.behavior.callRpc("start_thread", { bbProjectId: "p1", storyId: "story-alpha" }));
+  assert.equal((await harness.behavior.callRpc("thread_story", { threadId: "t1" }) as any).state, "off");
+  assert.ok(fixture.calls.every(({ tool }) => tool === "slicemap_workspace_overview"));
+  assert.equal(harness.inspection.sdk.callsTo("threads.spawn").length, 0);
+  await harness.behavior.callRpc("set_project_link", { bbProjectId: "p1", link: { workspace: "alpha", slug: "project-a" } });
+  assert.equal((await harness.behavior.callRpc("board", { bbProjectId: "p1", release: null }) as any).workspace, "alpha");
+  await harness.behavior.callRpc("set_project_link", { bbProjectId: "p1", link: null });
+  await assert.rejects(harness.behavior.callRpc("board", { bbProjectId: "p1", release: null }));
+});
+
+test("file edits take effect before acting on a cached map", async (t) => {
+  let server: string | undefined;
+  const { fixture, harness, connect } = await setup(t, () => server);
+  server = fixture.base + "/";
+  await connect();
+  const map = { bbProjectId: "p1", release: null };
+  assert.equal((await harness.behavior.callRpc("board", map) as any).workspace, "alpha");
+  server = "https://other.example.test";
+  await assert.rejects(harness.behavior.callRpc("start_thread", { bbProjectId: "p1", storyId: "story-alpha" }));
+  await assert.rejects(harness.behavior.callRpc("board", map), /other.example.test/);
+});
+
+test("saved project and story links, including old ones, stay with their original server after reconnecting elsewhere", async (t) => {
+  const { bb, harness, connect } = await setup(t, "https://other.example.test");
+  await bb.storage.kv.set("project-link:p1", { workspace: "alpha", slug: "project-a" });
+  await connect();
+  await harness.behavior.callRpc("link_story", { threadId: "t1", workspace: "alpha", story: "AA-1" });
+  await bb.sdk.threads.updatePluginMetadata({ threadId: "t1", remove: ["server"] });
+  assert.equal((await harness.behavior.callRpc("board", { bbProjectId: "p1", release: null }) as any).workspace, "alpha");
+  await harness.behavior.callRpc("disconnect", null);
+  const other = await oauthFixture();
+  t.after(() => other.close());
+  await harness.behavior.callRpc("save_preferences", { appUrl: other.base, startPrompt: "{number}" });
+  const { authorizeUrl } = await harness.behavior.callRpc("connect", null) as { authorizeUrl: string };
+  const redirect = await other.authorize(authorizeUrl);
+  const response = await harness.behavior.fetchHttp("GET", `/oauth/callback${redirect.search}`);
+  assert.equal(response.status, 200);
+  const replacement = await harness.lifecycle.reload(plugin);
+  t.after(() => replacement.harness.lifecycle.dispose());
+  const rpc = replacement.harness.behavior;
+  assert.equal((await rpc.callRpc("projects", null) as any).links[0].workspace, null);
+  await assert.rejects(rpc.callRpc("board", { bbProjectId: "p1", release: null }));
+  assert.match((await rpc.callRpc("thread_story", { threadId: "t1" }) as any).message, /another Slicemap server/);
+  assert.ok(other.calls.every(({ tool }) => tool === "slicemap_workspace_overview"));
+});
+
+test("a removed story workspace offers only available replacement projects and allows unlinking", async (t) => {
+  const { harness, connect } = await setup(t);
+  await connect();
+  await harness.behavior.callRpc("set_project_link", { bbProjectId: "p1", link: { workspace: "beta", slug: "project-b" } });
+  await harness.behavior.callRpc("link_story", { threadId: "t1", story: "BB-1", workspace: "beta" });
+  await connect({ workspaces: ["alpha"] });
+  const row = await harness.behavior.callRpc("thread_story", { threadId: "t1" }) as any;
+  assert.equal(row.state, "error");
+  assert.equal(row.number, "BB-1");
+  assert.match(row.message, /workspace.*unavailable/i);
+  assert.doesNotMatch(row.message, /story-beta/);
+  assert.deepEqual(row.recoveryProjects.map((p: any) => [p.workspace, p.slug]), [["alpha", "project-a"]]);
+  const replacement = await harness.behavior.callRpc("link_story", { threadId: "t1", story: "story-alpha", workspace: "alpha" }) as any;
+  assert.equal(replacement.story.number, "AA-1");
+  await connect({ workspaces: ["beta"] });
+  await harness.behavior.callRpc("unlink_story", { threadId: "t1" });
+  assert.equal((await harness.behavior.callRpc("thread_story", { threadId: "t1" }) as any).state, "none");
 });
 
 test("a multi-workspace grant keeps scoped card and board calls after only one membership remains", async (t) => {
