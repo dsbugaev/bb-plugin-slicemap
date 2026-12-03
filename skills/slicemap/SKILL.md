@@ -1,6 +1,6 @@
 ---
 name: slicemap
-description: Link a bb thread to the Slicemap story it works on and read that story with the `bb slicemap` CLI. Use when a thread starts work on a story (SM-142 and the like), when the user asks which story a thread is about, or to see the next story of the active release.
+description: Link a bb thread to the Slicemap story it works on and read that story with the `bb slicemap` CLI. Use when a thread starts work on a story (SM-142 and the like), when the user asks which story a thread is about, to see the next story of the active release, or when a Slicemap workflow needs the builder to choose between options in the conversation.
 ---
 
 # Slicemap stories in bb threads
@@ -16,6 +16,40 @@ gets its story in one of four ways:
 
 Branch and title links follow the branch or title. A link made by hand or by
 Start thread stays until someone changes or unlinks it.
+
+## Ask the builder in the conversation
+
+When a Slicemap workflow calls for a decision, the plugin renders a
+`slicemap-decision` fenced JSON block in your final message. Put the real
+question and options in the builder's language (`lang` can be `ru` or `en`).
+Wait for the builder's reply. A button sends their choice to this thread.
+Changing a weight only updates the comparison on screen.
+
+For a simple choice (the navigator, a release or the next story), use just the
+question and 2–5 distinct options. For example, with these illustrative stories:
+
+```slicemap-decision
+{"lang":"en","question":"Which onboarding story should we refine first?","options":[{"label":"Connect the first account","detail":"A new user can sign in."},{"label":"Invite a colleague","detail":"A signed-in user can share a project."}]}
+```
+
+For a real trade-off in sm-grill, sm-map or sm-walk, name the criteria and the
+evidence for the suggested scores. Each option has one integer score from 0
+to 5 per criterion; a higher score is always better. The owner can change
+each weight from 0 to 5 and choose any option, including one with a lower
+score. Use a simple choice if the scores would be guesses without a basis.
+A review or acceptance decision can use plain choices with the evidence in
+`detail`. Never manufacture options for a step that needs no owner decision.
+
+```slicemap-decision
+{"lang":"en","question":"How should the pilot team import its first list?","criteria":["Ready for the pilot","Handles a large list"],"options":[{"label":"Paste a list","detail":"The pilot fixture accepts pasted rows. Bulk imports would need batching.","scores":[5,2],"pros":["Already tested with the pilot fixture"]},{"label":"Import a file","detail":"The file reader handles the large fixture. Its review screen still needs work.","scores":[2,5],"cons":["Review screen is unfinished"]}]}
+```
+
+These examples show the shape. Use current story titles and facts from the
+map in an actual thread. The selected reply names the question and option,
+and includes the weights for a comparison. Check the current story, role and
+any required confirmation before editing the map. Outside a bb session with
+this renderer available, use the host's supported question form or ordinary
+numbered options; never print the JSON as the user's questionnaire.
 
 ## Commands
 

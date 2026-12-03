@@ -280,6 +280,9 @@ interface Workspace {
 export default async function plugin(bb: BbPluginApi) {
   // No declarative settings: SDK 0.6.157 renders all descriptors above the
   // custom section, including secrets. The custom settings surface uses RPC.
+  bb.agents.contributeInstructions(() =>
+    'For a Slicemap workflow only: when a Slicemap skill needs a real builder decision, show a single `slicemap-decision` fenced JSON block in the final reply and wait for the user. This bb plugin renders it in the thread. Shape: {"lang":"en","question":"Which story goes first?","options":[{"label":"Import"},{"label":"Export"}]}. Use the builder’s language (lang ru/en). When trade-offs have a basis, also give criteria (1–5 labels) and a scores array (0–5, one per criterion) for each option. Describe the evidence or assumptions in detail. A click replies in the thread. See the bundled slicemap skill for examples. Opening a card or adjusting weights never authorizes a map change.'
+  );
   let current = await loadConnectionPreferences(bb);
 
   const workspacesCache = cache<{ workspaces: Workspace[]; errors: string[] }>(5 * 60_000);

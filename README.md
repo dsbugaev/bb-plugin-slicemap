@@ -7,7 +7,7 @@ A [bb](https://getbb.app) plugin for [Slicemap](https://slicemap.dev): each thre
 Install the release from GitHub:
 
 ```sh
-bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.1.1
+bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.2.0
 ```
 
 Open **Settings → Plugins → Slicemap → Connect Slicemap**. Sign in or register
@@ -24,6 +24,10 @@ Disconnect before changing servers. No keys or tokens are entered in settings.
 
 The configured Slicemap instance must support browser sign-in with dynamic
 client registration and PKCE S256.
+
+## Decisions inside a thread
+
+When a Slicemap workflow needs your input, the agent can show a choice right in its reply. For a comparison you can adjust the weights and see the scores change. Choose an option to reply in the same thread. The plugin includes the renderer and the skill that guides agents to use it.
 
 ## How it works
 

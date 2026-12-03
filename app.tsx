@@ -26,6 +26,7 @@ import type {
   ThreadStory,
   rpcContract,
 } from "./server";
+import { SlicemapDecision } from "./components/decision-card";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Icon } from "@/components/ui/icon";
@@ -1166,6 +1167,9 @@ function StartButton({
 }
 
 export default definePluginApp((app) => {
+  app.slots.experimental_codeFenceRenderer({
+    id: "slicemap-decision", languages: ["slicemap-decision"], component: SlicemapDecision,
+  });
   app.slots.settingsSection({ id: "connection", component: ConnectionSettings });
   app.slots.experimental_threadHeaderRow({
     id: "story",
