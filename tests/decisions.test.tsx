@@ -3,8 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, waitFor } from "@testing-library/react";
 import { loadPluginApp, renderSlot } from "@get-bb/plugin-sdk/testing/app";
 import app from "../app";
+import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { decisionStore } from "../lib/decision-store";
 
-afterEach(() => { cleanup(); sessionStorage.clear(); });
+type Store = ReturnType<typeof decisionStore>;
+const bySend = new Map<ReturnType<typeof vi.fn>, Store>();
+const disposers: Array<() => Promise<void>> = [];
+afterEach(async () => { cleanup(); bySend.clear(); sessionStorage.clear(); await Promise.all(disposers.splice(0).map(f => f())); });
 
 const matrix = {
   lang: "ru", question: "Как собрать отзывы?", criteria: ["Скорость", "Подробность"],
@@ -17,11 +22,24 @@ const matrix = {
 async function mount(card: unknown, send = vi.fn().mockResolvedValue({}), status: "closed" | "streaming" | "unclosed" = "closed") {
   const { codeFenceRenderers } = await loadPluginApp(app);
   const slot = codeFenceRenderers.find(r => r.languages.includes("slicemap-decision"))!;
-  return renderSlot(slot, {
+  if (!bySend.has(send)) {
+    const { bb, harness } = createFakePluginHost({ pluginId: "slicemap", sdk: { threads: { send } } });
+    bySend.set(send, decisionStore(bb));
+    disposers.push(async () => { await harness.lifecycle.dispose(); });
+  }
+  const store = bySend.get(send)!;
+  const view = renderSlot(slot, {
     code: JSON.stringify(card), status, index: 0, language: "slicemap-decision",
     message: { id: "message-a", threadId: "thread-a", turnId: null, projectId: null },
     Original: () => <code>Original</code>,
-  }, { sdk: { threads: { send } } });
+  }, { rpc: { decision_state: store.read, choose_decision: store.choose } });
+  if (status === "closed" && !view.queryByText("Original")) {
+    await waitFor(() => {
+      const button = view.queryAllByRole("button", { name: /^(Выбрать|Choose) ·/ })[0] as HTMLButtonElement | undefined;
+      if (!view.queryByRole("button", { name: /^(Выбрано|Selected) ·/ })) expect(button?.disabled).toBe(false);
+    });
+  }
+  return view;
 }
 
 describe("Slicemap decisions in a thread message", () => {
@@ -43,8 +61,9 @@ describe("Slicemap decisions in a thread message", () => {
     await view.findByRole("button", { name: "Выбрано · Опрос" });
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith({ threadId: "thread-a", mode: "queue-if-active",
-      input: [{ type: "text", mentions: [], text: "Как собрать отзывы?\nВыбрано: Опрос\nВеса: Скорость = 0, Подробность = 1" }] });
+      input: [{ type: "text", mentions: [], text: "Как собрать отзывы?\nВыбрано: Опрос\nВеса: Скорость = 0, Подробность = 1\nИтоги (0–5): Опрос = 1, Встреча = 5" }] });
     view.lifecycle.unmount();
+    sessionStorage.clear(); // A second device has no browser draft.
     const again = await mount(matrix, send);
     expect((again.getByRole("button", { name: "Выбрано · Опрос" }) as HTMLButtonElement).disabled).toBe(true);
     expect(again.getByText("Лидирует: Встреча")).toBeTruthy();

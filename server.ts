@@ -18,6 +18,8 @@ import {
   type BbPluginApi,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { decisionAnswer, decisionRef, decisionSubmission } from "./lib/decision.ts";
+import { decisionStore } from "./lib/decision-store.ts";
 import { createOAuthClient, callbackUrl, CALLBACK_PATH, parseWorkspaceOverview, serverUrl, SlicemapError } from "./lib/oauth.ts";
 import { privateStore } from "./lib/private-store.ts";
 import { loadConnectionPreferences, preferencesSchema, saveConnectionPreferences } from "./lib/preferences.ts";
@@ -158,6 +160,8 @@ export type Connection = z.infer<typeof connectionSchema>;
 export const BACKLOG = "__backlog__";
 
 export const rpcContract = defineRpcContract({
+  decision_state: { input: decisionRef, output: decisionAnswer.nullable() },
+  choose_decision: { input: decisionSubmission, output: decisionAnswer },
   status: { input: z.null(), output: statusSchema },
   connection: { input: z.null(), output: connectionSchema },
   connect: { input: z.null(), output: z.object({ authorizeUrl: z.string() }) },
@@ -281,7 +285,7 @@ export default async function plugin(bb: BbPluginApi) {
   // No declarative settings: SDK 0.6.157 renders all descriptors above the
   // custom section, including secrets. The custom settings surface uses RPC.
   bb.agents.contributeInstructions(() =>
-    'For a Slicemap workflow only: when a Slicemap skill needs a real builder decision, show a single `slicemap-decision` fenced JSON block in the final reply and wait for the user. This bb plugin renders it in the thread. Shape: {"lang":"en","question":"Which story goes first?","options":[{"label":"Import"},{"label":"Export"}]}. Use the builder’s language (lang ru/en). When trade-offs have a basis, also give criteria (1–5 labels) and a scores array (0–5, one per criterion) for each option. Describe the evidence or assumptions in detail. A click replies in the thread. See the bundled slicemap skill for examples. Opening a card or adjusting weights never authorizes a map change.'
+    'For a Slicemap workflow only: when a Slicemap skill needs a real builder decision, show a single `slicemap-decision` fenced JSON block in the final reply and wait for the user. This bb plugin renders it in the thread. Shape: {"lang":"en","question":"Which story goes first?","options":[{"label":"Import"},{"label":"Export"}]}. Use the builder’s language (lang ru/en). When trade-offs have a basis, also give criteria (1–5 labels) and a scores array (0–5, one per criterion) for each option. Describe the evidence or assumptions in detail. A click replies in the thread. See the bundled slicemap skill for examples. A choice is a reply, not a map edit. Claim a Slicemap write only after a successful map tool call.'
   );
   let current = await loadConnectionPreferences(bb);
 
@@ -831,7 +835,10 @@ export default async function plugin(bb: BbPluginApi) {
     return { threadId };
   }
 
+  const decisions = decisionStore(bb);
   bb.rpc.register(rpcContract, {
+    decision_state: decisions.read,
+    choose_decision: decisions.choose,
     connect: () => auth.begin(),
     cancel_connect: async () => { await auth.cancel(); return { ok: true as const }; },
     disconnect: async () => { await auth.disconnect(); return { ok: true as const }; },

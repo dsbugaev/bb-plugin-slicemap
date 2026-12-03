@@ -46,7 +46,7 @@ A review or acceptance decision can use plain choices with the evidence in
 
 These examples show the shape. Use current story titles and facts from the
 map in an actual thread. The selected reply names the question and option,
-and includes the weights for a comparison. Check the current story, role and
+and includes the weights and weighted averages for a comparison. The first submitted choice is kept with the original thread message across tabs and devices. Check the current story, role and
 any required confirmation before editing the map. Outside a bb session with
 this renderer available, use the host's supported question form or ordinary
 numbered options; never print the JSON as the user's questionnaire.
