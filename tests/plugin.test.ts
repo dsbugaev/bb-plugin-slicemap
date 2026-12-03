@@ -1,0 +1,160 @@
+import { test, type TestContext } from "node:test";
+import assert from "node:assert/strict";
+import { dirname, join } from "node:path";
+import { readFile, stat } from "node:fs/promises";
+import { createFakePluginHost, experimental_scanPublicSdkOnly } from "@get-bb/plugin-sdk/testing";
+import plugin from "../server.ts";
+import { oauthFixture } from "./fixtures/oauth-server.ts";
+
+async function setup(t: TestContext) {
+  const fixture = await oauthFixture();
+  t.after(() => fixture.close());
+  let metadata: Record<string, unknown> = {};
+  const { bb, harness } = createFakePluginHost({
+    pluginId: "slicemap",
+    sdk: {
+      projects: { list: async () => [{ id: "p1", name: "My project", sources: [{ isDefault: true, hostId: "h1", path: "/fixture" }] }] },
+      files: { read: async () => ({ content: JSON.stringify({ projectSlug: "project-a", url: fixture.base }) }) },
+      threads: {
+        get: async () => ({ thread: { id: "t1", projectId: "p1", title: "AA-1: implementation", environmentId: null } }),
+        getPluginMetadata: async () => metadata,
+        updatePluginMetadata: async ({ set, remove }) => { metadata = { ...metadata, ...set }; for (const key of remove ?? []) delete metadata[key]; return metadata; },
+        list: async () => [],
+        spawn: async () => ({ id: "new-thread" }),
+      },
+    },
+  });
+  await bb.storage.kv.set("connection-preferences", { appUrl: fixture.base, startPrompt: "/sm-walk {number}" });
+  await plugin(bb);
+  t.after(() => harness.lifecycle.dispose());
+  async function connect(options?: { workspaces?: string[] }) {
+    const begun = await harness.behavior.callRpc("connect", null) as { authorizeUrl: string };
+    const back = await fixture.authorize(begun.authorizeUrl, options);
+    const response = await harness.behavior.fetchHttp("GET", `/oauth/callback${back.search}`);
+    assert.equal(response.status, 200);
+    return response;
+  }
+  return { fixture, bb, harness, connect };
+}
+
+test("real SDK routes, private persistence, several spaces, map/card actions and reload work on isolated fixtures", async (t) => {
+  const { fixture, bb, harness, connect } = await setup(t);
+  fixture.controls.accountName = "Fixture Account";
+  const response = await connect();
+  assert.equal(response.headers.get("cache-control"), "no-store");
+  assert.equal(response.headers.get("referrer-policy"), "no-referrer");
+  assert.match(response.headers.get("content-security-policy")!, /default-src 'none'/);
+  assert.doesNotMatch(await response.text(), /sm_oat_|sm_ort_|fixture_code_|code_verifier/);
+  const connection = await harness.behavior.callRpc("connection", null) as any;
+  assert.equal(connection.connected, true);
+  assert.equal(connection.accountName, "Fixture Account");
+  assert.deepEqual(connection.workspaces.map((w: any) => w.name), ["My workspace", "Юайти"]);
+  assert.doesNotMatch(JSON.stringify(connection), /sm_oat_|sm_ort_/);
+  const path = join(dirname(bb.storage.database().name), ".oauth/session.json");
+  assert.equal((await stat(path)).mode & 0o777, 0o600);
+  assert.match(await readFile(path, "utf8"), /sm_ort_fixture_/);
+  assert.equal(JSON.parse(await readFile(path, "utf8")).session.accountName, "Fixture Account");
+  // Nonsecret preferences and mappings never contain OAuth credentials.
+  for (const key of await bb.storage.kv.list()) assert.doesNotMatch(JSON.stringify(await bb.storage.kv.get(key)), /sm_oat_|sm_ort_/);
+  let projects = await harness.behavior.callRpc("projects", null) as any;
+  assert.equal(projects.links[0].workspace, "alpha");
+  assert.equal(projects.slicemapProjects.length, 2);
+  await harness.behavior.callRpc("set_project_link", { bbProjectId: "p1", link: { workspace: "beta", slug: "project-b" } });
+  projects = await harness.behavior.callRpc("projects", null) as any;
+  assert.equal(projects.links[0].workspace, "beta");
+  const board = await harness.behavior.callRpc("board", { bbProjectId: "p1", release: null }) as any;
+  assert.equal(board.workspace, "beta");
+  assert.equal(board.stories[0].number, "BB-1");
+  assert.match(board.projectUrl, /\/w\/beta\/p\/project-b$/);
+  const card = await harness.behavior.callRpc("link_story", { threadId: "t1", story: "BB-1", workspace: "beta" }) as any;
+  assert.equal(card.state, "linked");
+  assert.equal(card.story.criteria.length, 1);
+  assert.equal(card.story.notes.length, 1);
+  await harness.behavior.callRpc("toggle_criterion", { workspace: "beta", storyId: "story-beta", criteriaId: "00000000-0000-4000-8000-000000000001", done: true });
+  assert.equal(fixture.calls.at(-1)?.params.workspace, "beta");
+  assert.deepEqual(await harness.behavior.callRpc("start_thread", { bbProjectId: "p1", storyId: "story-beta" }), { threadId: "new-thread" });
+  assert.equal((harness.inspection.sdk.callsTo("threads.spawn").at(-1)?.[0] as any).pluginMetadata?.workspace, "beta");
+  const cliStory = await harness.behavior.runCli(["story", "AA-1", "--json"], { projectId: "p1" });
+  assert.equal(cliStory.exitCode, 0);
+  assert.equal(JSON.parse(cliStory.stdout).story.workspace, "alpha", "an inferred bb-project preference still allows another workspace's story");
+  const explicit = await harness.behavior.runCli(["story", "AA-1", "--workspace", "beta", "--json"], { projectId: "p1" });
+  assert.equal(explicit.exitCode, 1, "an explicit workspace is a boundary");
+  const cliNext = await harness.behavior.runCli(["next", "--project", "project-a", "--workspace", "alpha", "--json"]);
+  assert.equal(cliNext.exitCode, 0);
+  assert.equal(JSON.parse(cliNext.stdout).story.number, "AA-1");
+  const replacement = await harness.lifecycle.reload(plugin);
+  t.after(() => replacement.harness.lifecycle.dispose());
+  assert.equal((await replacement.harness.behavior.callRpc("connection", null) as any).connected, true);
+  assert.equal((await replacement.harness.behavior.callRpc("connection", null) as any).accountName, "Fixture Account");
+  assert.equal(fixture.counts.registrations, 1);
+  await replacement.harness.behavior.callRpc("disconnect", null);
+  assert.equal((await replacement.harness.behavior.callRpc("status", null) as any).configured, false);
+});
+
+test("ambiguous project slugs require an explicit workspace; removed selections never fall back", async (t) => {
+  const { fixture, harness, connect } = await setup(t);
+  fixture.controls.sameProjectSlug = true;
+  await connect();
+  const projects = await harness.behavior.callRpc("projects", null) as any;
+  assert.equal(projects.links[0].workspace, null);
+  await harness.behavior.callRpc("set_project_link", { bbProjectId: "p1", link: { workspace: "beta", slug: "project-a" } });
+  assert.equal((await harness.behavior.callRpc("projects", null) as any).links[0].workspace, "beta");
+  await connect({ workspaces: ["alpha"] });
+  assert.equal((await harness.behavior.callRpc("projects", null) as any).links[0].workspace, null);
+  await assert.rejects(harness.behavior.callRpc("board", { bbProjectId: "p1", release: null }), /Choose the workspace/);
+  await assert.rejects(harness.behavior.callRpc("link_story", { threadId: "t1", story: "BB-1", workspace: "beta" }));
+});
+
+test("a multi-workspace grant keeps scoped card and board calls after only one membership remains", async (t) => {
+  const { fixture, harness, connect } = await setup(t);
+  await connect();
+  await harness.behavior.callRpc("set_project_link", { bbProjectId: "p1", link: { workspace: "beta", slug: "project-b" } });
+  await harness.behavior.callRpc("link_story", { threadId: "t1", story: "BB-1", workspace: "beta" });
+  fixture.controls.availableWorkspaces = ["beta"];
+  // Reload clears the overview cache and exercises the now-one-entry aggregate.
+  const replacement = await harness.lifecycle.reload(plugin);
+  t.after(() => replacement.harness.lifecycle.dispose());
+  const connection = await replacement.harness.behavior.callRpc("connection", null) as any;
+  assert.deepEqual(connection.workspaces, [{ slug: "beta", name: "Юайти" }]);
+  const card = await replacement.harness.behavior.callRpc("thread_story", { threadId: "t1" }) as any;
+  assert.equal(card.state, "linked");
+  assert.equal(card.story.workspace, "beta");
+  const board = await replacement.harness.behavior.callRpc("board", { bbProjectId: "p1", release: null }) as any;
+  assert.equal(board.stories[0].number, "BB-1");
+  await replacement.harness.behavior.callRpc("toggle_criterion", { workspace: "beta", storyId: "story-beta", criteriaId: "00000000-0000-4000-8000-000000000001", done: true });
+  assert.equal(fixture.calls.at(-1)?.params.workspace, "beta");
+});
+
+test("the real single-workspace response shape loads a card and board without adding a workspace selector", async (t) => {
+  const { fixture, harness, connect } = await setup(t);
+  await connect({ workspaces: ["alpha"] });
+  const connection = await harness.behavior.callRpc("connection", null) as any;
+  assert.equal(connection.connected, true);
+  assert.deepEqual(connection.errors, []);
+  assert.deepEqual(connection.workspaces, [{ slug: "alpha", name: "My workspace" }]);
+  const card = await harness.behavior.callRpc("link_story", { threadId: "t1", story: "AA-1", workspace: "alpha" }) as any;
+  assert.equal(card.state, "linked");
+  const board = await harness.behavior.callRpc("board", { bbProjectId: "p1", release: null }) as any;
+  assert.equal(board.stories[0].number, "AA-1");
+  const scoped = fixture.calls.filter((call) => call.tool !== "slicemap_workspace_overview");
+  assert.ok(scoped.length > 0);
+  assert.equal(scoped.every((call) => !("workspace" in call.params)), true);
+});
+
+test("callback ignores hostile query text and private fields never appear in RPC, logs or realtime", async (t) => {
+  const { harness, connect } = await setup(t);
+  await connect();
+  const response = await harness.behavior.fetchHttp("GET", "/oauth/callback?state=wrong&error_description=%3Cscript%3Esecret%3C/script%3E");
+  assert.equal(response.status, 400);
+  assert.doesNotMatch(await response.text(), /<script>|secret/);
+  assert.doesNotMatch(JSON.stringify({ logs: harness.inspection.logEntries, events: harness.inspection.realtimeSignals }), /sm_oat_|sm_ort_|fixture_code_/);
+});
+
+test("uses the public SDK surface and declared dependencies only", async () => {
+  const result = experimental_scanPublicSdkOnly(new URL("..", import.meta.url).pathname, {
+    allow: [/^react(?:-dom)?(?:\/.*)?$/, /^@radix-ui\//, /^@\/(?:components|lib)\//,
+      /^(?:better-sqlite3|class-variance-authority|clsx|tailwind-merge)$/, /^@testing-library\/react$/, /^vitest(?:\/.*)?$/],
+  });
+  assert.deepEqual(result.violations, []);
+  assert.deepEqual(result.privateDependencies, []);
+});
