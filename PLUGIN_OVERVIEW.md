@@ -4,6 +4,7 @@ Slicemap inside bb: every thread knows which story of your product map it works 
 
 - A row under each thread's header with the story number, title, stage and how many acceptance criteria are done.
 - Click it for the story card: criteria you can tick, the current stage checklist, linked notes, estimate and actual minutes, Open in Slicemap, Change story and Unlink.
+- In the story card, **Что дальше?** (What's next?) asks the agent for the next step in the same thread. The plugin checks the linked workspace, project, map and story with Slicemap before sending. With read-only access the agent is asked to explain the next step without changing the map.
 - If the linked workspace becomes unavailable, use Change story in the row to pick a replacement from an available project, or Unlink to remove the link.
 - A thread without a story offers Link a story: the active release first, or search the whole map by number or title.
 - A Slicemap page in the sidebar: per bb project, the stories of a release grouped by stage, the next story, and Start thread, which opens a thread with your prompt (by default, load the Slicemap `sm-walk` skill for the selected story and workspace) already linked to the story.

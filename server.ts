@@ -59,6 +59,7 @@ const storySchema = z.object({
   stage: z.object({ name: z.string(), items: z.array(criterionSchema) }).nullable(),
   notes: z.array(z.object({ id: z.string(), title: z.string(), url: z.string().nullable() })),
   url: z.string().nullable(),
+  storyMapId: z.string().nullable(),
   workspace: z.string(),
   projectSlug: z.string().nullable(),
 });
@@ -163,6 +164,10 @@ export type Connection = z.infer<typeof connectionSchema>;
 export const BACKLOG = "__backlog__";
 
 export const rpcContract = defineRpcContract({
+  story_next: {
+    input: z.object({ threadId: z.string().min(1), storyUrl: z.string().min(1).max(8192) }),
+    output: z.object({ sent: z.literal(true) }),
+  },
   decision_state: { input: decisionRef, output: decisionAnswer.nullable() },
   choose_decision: { input: decisionSubmission, output: decisionAnswer },
   status: { input: z.null(), output: statusSchema },
@@ -476,6 +481,7 @@ export default async function plugin(bb: BbPluginApi) {
           },
         ];
       }),
+      storyMapId,
       url:
         base && projectSlug && storyMapId
           ? storyUrl({ appUrl: base, workspaceSlug: ws.slug, projectSlug, storyMapId, storyId: id })
@@ -747,6 +753,44 @@ export default async function plugin(bb: BbPluginApi) {
     return threadStory(threadId);
   }
 
+  // The URL identifies the card the user clicked, including its server. The
+  // linked story and the navigator independently confirm the four selectors.
+  async function sendStoryNext(threadId: string, storyUrl: string) {
+    const linked = await threadStory(threadId);
+    if (linked.state !== "linked" || linked.story.url !== storyUrl || !linked.story.projectSlug || !linked.story.storyMapId) {
+      throw new Error("Привязка истории изменилась. Откройте её карточку заново.");
+    }
+    const server = appUrl();
+    const { workspace, projectSlug, storyMapId, id: storyId } = linked.story;
+    const target = { workspace, projectSlug, storyMapId, storyId };
+    let flow: Json | null;
+    try {
+      flow = asRecord(await auth.rpc("slicemap_flow_state", target));
+    } catch (cause) {
+      if (cause instanceof SlicemapError && cause.code === "unknown_tool") {
+        throw new Error("На этом сервере Slicemap навигатор «Что дальше?» ещё недоступен.");
+      }
+      throw cause;
+    }
+    const scope = asRecord(flow?.scope);
+    if (scope?.kind !== "story" || scope.workspace !== workspace || scope.projectSlug !== projectSlug ||
+        scope.storyMapId !== storyMapId || asRecord(flow?.focusStory)?.id !== storyId || typeof scope.canWrite !== "boolean") {
+      throw new Error("Slicemap не подтвердил привязку к этой истории. Проверьте проект и пространство.");
+    }
+    const latest = await threadStory(threadId);
+    if (latest.state !== "linked" || latest.story.url !== storyUrl || appUrl() !== server) {
+      throw new Error("Привязка истории изменилась. Откройте её карточку заново.");
+    }
+    const text = [
+      "Что дальше по этой истории? Получи навык sm-next через slicemap_skill и следуй ему.",
+      `Проверенная привязка bb на сервере ${server}. Вызови slicemap_flow_state с параметрами ${JSON.stringify(target)}.`,
+      "Если подключение агента ведёт на другой сервер или выбранная история недоступна, остановись и сообщи об этом.",
+      ...(scope.canWrite ? [] : ["У подключения bb только чтение. Объясни следующий шаг без изменений на карте."]),
+    ].join("\n");
+    await bb.sdk.threads.send({ threadId, mode: "queue-if-active", input: [{ type: "text", mentions: [], text }] });
+    return { sent: true as const };
+  }
+
   async function unlinkStory(threadId: string) {
     await bb.sdk.threads.updatePluginMetadata({
       threadId,
@@ -880,6 +924,7 @@ export default async function plugin(bb: BbPluginApi) {
   bb.rpc.register(rpcContract, {
     decision_state: decisions.read,
     choose_decision: decisions.choose,
+    story_next: ({ threadId, storyUrl }) => sendStoryNext(threadId, storyUrl),
     connect: () => auth.begin(),
     cancel_connect: async () => { await auth.cancel(); return { ok: true as const }; },
     disconnect: async () => { await auth.disconnect(); return { ok: true as const }; },

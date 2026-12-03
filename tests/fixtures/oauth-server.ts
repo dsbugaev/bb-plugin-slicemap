@@ -21,6 +21,8 @@ export async function oauthFixture() {
     failRevoke: false, revokeAll: false, tokenDelay: 0, sameProjectSlug: false,
     accountName: undefined as unknown, refreshAccountName: undefined as unknown,
     availableWorkspaces: ["alpha", "beta"],
+    navigator: "ready" as "ready" | "unsupported" | "wrong-focus" | "read-only",
+    beforeFlow: null as (() => Promise<void>) | null,
   };
   const counts = { registrations: 0, exchanges: 0, refreshes: 0, revocations: 0 };
   const allWorkspaces = () => [
@@ -140,6 +142,17 @@ export async function oauthFixture() {
       }
       if (!ws) return send(400, { error: { code: "workspace_required" } });
       const story = { id: `story-${ws.slug}`, number: ws.slug === "alpha" ? "AA-1" : "BB-1", title: `Story ${ws.name}`, status: "Ready", done: false, storyMapId: `map-${ws.slug}`, release: "Now", criteria: [{ id: "00000000-0000-4000-8000-000000000001", text: "It works", done: false }], notes: [{ id: "note-1", title: "Note" }] };
+      if (tool === "slicemap_flow_state") {
+        await controls.beforeFlow?.();
+        if (controls.navigator === "unsupported") return send(400, { error: { code: "unknown_tool" } });
+        const target = { workspace: ws.slug, projectSlug: ws.projects[0]!.slug, storyMapId: story.storyMapId, storyId: story.id };
+        if (Object.entries(target).some(([key, value]) => params[key] !== value)) return send(404, { error: { code: "not_found" } });
+        return answer({
+          scope: { kind: "story", workspace: target.workspace, projectSlug: target.projectSlug, storyMapId: target.storyMapId, canWrite: controls.navigator !== "read-only" },
+          focusStory: { id: controls.navigator === "wrong-focus" ? "another-story" : story.id },
+          next: { action: "refine_story", skill: "sm-grill", target, requiresOwnerChoice: false },
+        });
+      }
       if (tool === "slicemap_search_stories") return answer({ stories: [story] });
       if (tool === "slicemap_get_story") return answer({ story });
       if (tool === "slicemap_next_story") return answer({ story, activeRelease: "Now" });

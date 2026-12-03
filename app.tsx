@@ -345,7 +345,8 @@ function ThreadStoryRow({ threadId }: ExperimentalThreadHeaderRowProps) {
       <div className="flex min-h-8 items-center gap-2 px-3 py-1">{row}</div>
       {open === "card" && data.state === "linked" ? (
         <StoryCard
-          key={`${data.story.workspace}:${data.story.id}`}
+          key={JSON.stringify([threadId, data.story.workspace, data.story.id, data.story.url])}
+          threadId={threadId}
           rpc={rpc}
           story={data.story}
           source={data.source}
@@ -373,6 +374,7 @@ function ThreadStoryRow({ threadId }: ExperimentalThreadHeaderRowProps) {
 }
 
 function StoryCard({
+  threadId,
   rpc,
   story,
   source,
@@ -382,6 +384,7 @@ function StoryCard({
   onCriteria,
   onClose,
 }: {
+  threadId: string;
   rpc: Rpc;
   story: StoryView;
   source: LinkSource;
@@ -533,6 +536,7 @@ function StoryCard({
       ) : null}
 
       <footer className="flex flex-wrap items-center gap-2">
+        {story.url && <StoryNextButton rpc={rpc} threadId={threadId} storyUrl={story.url} />}
         {story.url ? (
           <Button size="sm" variant="outline" onClick={() => navigate.openUrl(story.url!)}>
             <Icon name="ExternalLink" />
@@ -551,6 +555,30 @@ function StoryCard({
         </span>
       </footer>
     </section>
+  );
+}
+
+function StoryNextButton({ rpc, threadId, storyUrl }: { rpc: Rpc; threadId: string; storyUrl: string }) {
+  const [status, setStatus] = useState<"idle" | "sending" | "sent">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const send = async () => {
+    setStatus("sending");
+    setError(null);
+    try {
+      await rpc.call("story_next", { threadId, storyUrl });
+      setStatus("sent");
+    } catch (cause) {
+      setError(errorText(cause));
+      setStatus("idle");
+    }
+  };
+  return (
+    <>
+      <Button size="sm" onClick={send} disabled={status !== "idle"}>
+        {status === "sending" ? "Отправляем…" : status === "sent" ? "Отправлено в тред" : "Что дальше?"}
+      </Button>
+      {error && <span role="alert" className="text-xs text-destructive">{error}</span>}
+    </>
   );
 }
 

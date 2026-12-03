@@ -17,6 +17,10 @@ gets its story in one of four ways:
 Branch and title links follow the branch or title. A link made by hand or by
 Start thread stays until someone changes or unlinks it.
 
+## When the builder clicks “Что дальше?”
+
+The story card sends a request to the current thread. Load the `sm-next` skill through `slicemap_skill` on the named Slicemap server. Pass the supplied `workspace`, `projectSlug`, `storyMapId` and `storyId` to `slicemap_flow_state`. If your connection points elsewhere or the story is unavailable, tell the builder. Respect read-only access and use the navigator's recommendation for this story. When the builder needs to choose, use the decision card below.
+
 ## Ask the builder in the conversation
 
 When a Slicemap workflow calls for a decision, the plugin renders a

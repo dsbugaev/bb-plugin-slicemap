@@ -21,6 +21,7 @@ async function setup(t: TestContext, fileServer?: string | (() => string | undef
         updatePluginMetadata: async ({ set, remove }) => { metadata = { ...metadata, ...set }; for (const key of remove ?? []) delete metadata[key]; return metadata; },
         list: async () => [],
         spawn: async () => ({ id: "new-thread" }),
+        send: async () => ({}),
       },
     },
   });
@@ -161,6 +162,41 @@ test("saved project and story links, including old ones, stay with their origina
   assert.ok(other.calls.every(({ tool }) => tool === "slicemap_workspace_overview"));
 });
 
+test("the navigator checks the exact linked story before sending the same thread a provider-neutral request", async (t) => {
+  const { fixture, harness, connect } = await setup(t);
+  await connect({ workspaces: ["beta"] });
+  const { story } = await harness.behavior.callRpc("link_story", { threadId: "t1", story: "BB-1", workspace: "beta" }) as any;
+  const click = (storyUrl = story.url) => harness.behavior.callRpc("story_next", { threadId: "t1", storyUrl });
+  await assert.rejects(click(story.url + "different"), /Привязка/);
+  fixture.controls.navigator = "unsupported";
+  await assert.rejects(click(), /недоступен/);
+  fixture.controls.navigator = "wrong-focus";
+  await assert.rejects(click(), /не подтвердил/);
+  assert.equal(harness.inspection.sdk.callsTo("threads.send").length, 0);
+  fixture.controls.navigator = "read-only";
+  await click();
+  const target = { workspace: "beta", projectSlug: "project-b", storyMapId: story.storyMapId, storyId: story.id };
+  assert.deepEqual(fixture.calls.filter((c) => c.tool === "slicemap_flow_state").at(-1)?.params, target);
+  const calls = harness.inspection.sdk.callsTo("threads.send");
+  assert.equal(calls.length, 1);
+  const send = calls[0]![0] as any;
+  assert.equal(send.threadId, "t1");
+  assert.equal(send.mode, "queue-if-active");
+  const text = send.input[0].text;
+  for (const part of ["slicemap_skill", "sm-next", "slicemap_flow_state", fixture.base, JSON.stringify(target), "только чтение"]) assert.ok(text.includes(part), part);
+  assert.doesNotMatch(text, /sm_oat_|sm_ort_|\/sm-next/);
+});
+
+test("relinking during the flow check cancels dispatch from the obsolete card", async (t) => {
+  const { fixture, harness, connect } = await setup(t);
+  await connect();
+  const { story } = await harness.behavior.callRpc("link_story", { threadId: "t1", story: "BB-1", workspace: "beta" }) as any;
+  fixture.controls.beforeFlow = async () => {
+    await harness.behavior.callRpc("link_story", { threadId: "t1", story: "AA-1", workspace: "alpha" });
+  };
+  await assert.rejects(harness.behavior.callRpc("story_next", { threadId: "t1", storyUrl: story.url }), /Привязка/);
+  assert.equal(harness.inspection.sdk.callsTo("threads.send").length, 0);
+});
 test("a removed story workspace offers only available replacement projects and allows unlinking", async (t) => {
   const { harness, connect } = await setup(t);
   await connect();

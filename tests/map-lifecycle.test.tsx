@@ -152,7 +152,7 @@ function linked(workspace: string): ThreadStory {
   const row = board(workspace).stories[0];
   const story: StoryView = { ...row, estimate: null, actualMinutes: null,
     criteria: [{ id: "00000000-0000-4000-8000-000000000001", text: `${workspace} criterion`, done: false }],
-    stage: null, notes: [], url: null, workspace, projectSlug: "demo" };
+    stage: null, notes: [], url: null, storyMapId: null, workspace, projectSlug: "demo" };
   return { state: "linked", story, source: "manual", branch: null };
 }
 
@@ -257,5 +257,35 @@ it("unlinks from the error row even with no available replacement project", asyn
   await act(async () => {});
   expect(slot.queryByText(/Story workspace unavailable/)).toBeNull();
   expect(unlinked).toBe(true);
+  slot.lifecycle.unmount();
+});
+
+it("opens the navigator only on click, retries a failed request and sends once while waiting", async () => {
+  const captured = await loadPluginApp(app);
+  const card = linked("alpha");
+  if (card.state !== "linked") throw new Error("Missing test card");
+  card.story.storyMapId = "map-alpha";
+  card.story.url = "https://app.example.test/w/alpha/p/demo/m/map-alpha?story=alpha-story";
+  const request = deferred<{ sent: true }>();
+  let count = 0;
+  const slot = renderSlot(captured.threadHeaderRows[0]!, { threadId: "t1" }, { rpc: {
+    thread_story: () => card,
+    story_next: (input: unknown) => {
+      expect(input).toEqual({ threadId: "t1", storyUrl: card.story.url });
+      if (++count === 1) throw new Error("Навигатор недоступен");
+      return request.promise;
+    },
+  } });
+  fireEvent.click(await slot.findByRole("button", { name: /Slicemap story AA-1/ }));
+  const next = await slot.findByRole("button", { name: "Что дальше?" });
+  expect(count).toBe(0);
+  fireEvent.click(next);
+  await slot.findByRole("alert");
+  fireEvent.click(next);
+  const pending = await slot.findByRole("button", { name: "Отправляем…" });
+  fireEvent.click(pending);
+  expect(count).toBe(2);
+  await act(async () => { request.resolve({ sent: true }); });
+  expect((await slot.findByRole("button", { name: "Отправлено в тред" })).hasAttribute("disabled")).toBe(true);
   slot.lifecycle.unmount();
 });
