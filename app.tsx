@@ -898,7 +898,7 @@ function ProjectChooser({
         ) : null}
       </div>
       <p className="text-xs text-muted-foreground">
-        A repository set up with /sm-init links itself through .slicemap.json.
+        A repository with a .slicemap.json file links automatically. Ask your Slicemap agent to set up the project if you need one.
       </p>
       {link.fileError ? <p className="text-xs text-muted-foreground">{link.fileError}</p> : null}
       {error ? (

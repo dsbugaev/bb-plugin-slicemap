@@ -502,7 +502,7 @@ export default async function plugin(bb: BbPluginApi) {
     });
   }
 
-  /** `.slicemap.json`, which /sm-init writes in the repository root. */
+  /** `.slicemap.json`, which the Slicemap setup skill writes in the repository root. */
   function fileLink(project: BbProject) {
     return fileLinkCache.get(project.id, async () => {
       if (project.path === null) return { slug: null, error: null };

@@ -19,4 +19,4 @@ Slicemap inside bb: every thread knows which story of your product map it works 
 
 - Connect Slicemap once through the browser in the plugin settings and select your workspaces. Tokens stay on the local bb server and renew automatically. Use Change workspaces to choose again, or Disconnect to revoke access.
 - The Slicemap instance must provide browser sign-in with dynamic client registration and PKCE S256. The default server is app.slicemap.dev; an address override lives in the closed Advanced settings.
-- bb projects find their Slicemap project through `.slicemap.json` in the repository (written by /sm-init), or you choose it on the Slicemap page.
+- bb projects find their Slicemap project through `.slicemap.json` in the repository (created when you ask your Slicemap agent to link the repository), or you choose it on the Slicemap page.
