@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  DEFAULT_START_PROMPT,
   fillPromptTemplate,
   keyOfStoryNumber,
   normalizeAppUrl,
@@ -83,10 +84,14 @@ test("story URL opens the story on its map", () => {
   );
 });
 
-test("prompt template fills number and title, falls back to /sm-walk", () => {
-  assert.equal(fillPromptTemplate("/sm-walk {number}", { number: "SM-98", title: "T" }), "/sm-walk SM-98");
-  assert.equal(fillPromptTemplate("{number}: {title}", { number: "SM-1", title: "Do it" }), "SM-1: Do it");
-  assert.equal(fillPromptTemplate("  ", { number: "SM-1", title: "x" }), "/sm-walk SM-1");
+test("prompt template fills number and title, falls back to the server skill", () => {
+  assert.equal(fillPromptTemplate("/sm-walk {number}", { number: "SM-98", title: "T", workspace: "demo" }), "/sm-walk SM-98");
+  assert.equal(fillPromptTemplate("{number}: {title}", { number: "SM-1", title: "Do it", workspace: "demo" }), "SM-1: Do it");
+  assert.equal(
+    fillPromptTemplate("{workspace}: {title}", { number: "SM-1", title: "$& and {number}", workspace: "demo" }),
+    "demo: $& and {number}",
+  );
+  assert.equal(fillPromptTemplate("  ", { number: "SM-1", title: "x", workspace: "demo" }), DEFAULT_START_PROMPT.replace("{number}", "SM-1").replace("{workspace}", "demo"));
 });
 
 test("release name shortens to its head", () => {

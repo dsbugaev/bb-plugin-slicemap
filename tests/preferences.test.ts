@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Database from "better-sqlite3";
 import { createFakePluginHost } from "@get-bb/plugin-sdk/testing";
+import { DEFAULT_START_PROMPT } from "../lib/refs.ts";
 import plugin from "../server.ts";
 
 async function setup(t: TestContext, legacy: Record<string, unknown>, current?: Record<string, unknown>) {
@@ -36,7 +37,7 @@ test("upgrade keeps only the two validated legacy preferences without changing b
   const connection = await harness.behavior.callRpc("connection", null) as any;
   assert.equal(connection.appUrl, "https://self-hosted.example.test");
   assert.equal(connection.startPrompt, "Build {number}: {title}");
-  assert.deepEqual(await bb.storage.kv.get("connection-preferences"), { appUrl: "https://self-hosted.example.test", startPrompt: "Build {number}: {title}" });
+  assert.deepEqual(await bb.storage.kv.get("connection-preferences"), { promptVersion: 2, appUrl: "https://self-hosted.example.test", startPrompt: "Build {number}: {title}" });
   assert.deepEqual(await bb.storage.kv.get("project-link:project"), mapping);
   assert.deepEqual(await readFile(path), original);
   assert.deepEqual(harness.inspection.sdk.calls, [], "migration does not request generic settings or edit thread metadata");
@@ -60,7 +61,7 @@ test("partial new preferences keep their values and inherit only missing legacy 
     { appUrl: "http://127.0.0.1:3100/", startPrompt: "Old {number}" },
     { startPrompt: "New {number}" });
   await plugin(bb);
-  assert.deepEqual(await bb.storage.kv.get("connection-preferences"), { appUrl: "http://127.0.0.1:3100", startPrompt: "New {number}" });
+  assert.deepEqual(await bb.storage.kv.get("connection-preferences"), { promptVersion: 2, appUrl: "http://127.0.0.1:3100", startPrompt: "New {number}" });
   assert.equal((await harness.behavior.callRpc("connection", null) as any).appUrl, "http://127.0.0.1:3100");
 });
 
@@ -68,7 +69,7 @@ test("invalid legacy values use defaults and subsequent loads keep the migrated 
   const { bb, harness, path } = await setup(t, { appUrl: "https://name:password@example.test", startPrompt: 123 });
   await plugin(bb);
   const migrated = await bb.storage.kv.get("connection-preferences");
-  assert.deepEqual(migrated, { appUrl: "https://app.slicemap.dev", startPrompt: "/sm-walk {number}" });
+  assert.deepEqual(migrated, { promptVersion: 2, appUrl: "https://app.slicemap.dev", startPrompt: DEFAULT_START_PROMPT });
   const db = new Database(path);
   db.prepare("UPDATE plugin_settings SET value = ? WHERE plugin_id = ? AND key = ?").run(JSON.stringify("https://later.example.test"), "slicemap", "appUrl");
   db.close();
@@ -81,7 +82,7 @@ test("a clean installation uses defaults without creating a host database", asyn
   const { bb, path } = await setup(t, {});
   await rm(path);
   await plugin(bb);
-  assert.deepEqual(await bb.storage.kv.get("connection-preferences"), { appUrl: "https://app.slicemap.dev", startPrompt: "/sm-walk {number}" });
+  assert.deepEqual(await bb.storage.kv.get("connection-preferences"), { promptVersion: 2, appUrl: "https://app.slicemap.dev", startPrompt: DEFAULT_START_PROMPT });
   await assert.rejects(stat(path), { code: "ENOENT" });
 });
 
@@ -93,4 +94,16 @@ test("a failed legacy read cannot silently commit replacement defaults", async (
   await assert.rejects(plugin(bb), { code: "preferences_migration_failed" });
   assert.equal(await bb.storage.kv.get("connection-preferences"), undefined);
   assert.deepEqual(await bb.storage.kv.get("project-link:project"), mapping);
+});
+
+test("an upgrade replaces the former default once and preserves a later explicit choice", async (t) => {
+  const old = { appUrl: "https://app.slicemap.dev", startPrompt: "/sm-walk {number}" };
+  const { bb, harness } = await setup(t, {}, old);
+  await plugin(bb);
+  assert.equal((await harness.behavior.callRpc("connection", null) as any).startPrompt, DEFAULT_START_PROMPT);
+  await harness.behavior.callRpc("save_preferences", old);
+  const saved = await bb.storage.kv.get("connection-preferences");
+  const reopened = await setup(t, {}, saved as Record<string, unknown>);
+  await plugin(reopened.bb);
+  assert.equal((await reopened.harness.behavior.callRpc("connection", null) as any).startPrompt, old.startPrompt);
 });

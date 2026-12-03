@@ -117,16 +117,17 @@ export function noteUrl(
   return `${appUrl}/w/${encodeURIComponent(workspaceSlug)}/p/${encodeURIComponent(projectSlug)}/notes/${encodeURIComponent(noteId)}`;
 }
 
-/** The prompt a "Start thread" sends; `{number}` and `{title}` are filled in. */
+export const DEFAULT_START_PROMPT =
+  'Call the Slicemap tool slicemap_skill with name "sm-walk". Follow that skill for story {number} in workspace {workspace}.';
+
 export function fillPromptTemplate(
   template: string,
-  story: { number: string; title: string },
+  story: { number: string; title: string; workspace: string },
 ): string {
-  const filled = template
-    .replaceAll("{number}", story.number)
-    .replaceAll("{title}", story.title)
-    .trim();
-  return filled === "" ? `/sm-walk ${story.number}` : filled;
+  return (template.trim() || DEFAULT_START_PROMPT).replace(
+    /\{(number|title|workspace)\}/g,
+    (_, key: keyof typeof story) => story[key],
+  );
 }
 
 /** "Нед. 48–49 · 23 ноября – 6 декабря" → "Нед. 48–49" for compact labels. */

@@ -20,7 +20,7 @@ import {
 import { z } from "zod";
 import { createOAuthClient, callbackUrl, CALLBACK_PATH, parseWorkspaceOverview, serverUrl, SlicemapError } from "./lib/oauth.ts";
 import { privateStore } from "./lib/private-store.ts";
-import { loadConnectionPreferences, preferencesSchema } from "./lib/preferences.ts";
+import { loadConnectionPreferences, preferencesSchema, saveConnectionPreferences } from "./lib/preferences.ts";
 import {
   fillPromptTemplate,
   keyOfStoryNumber,
@@ -817,7 +817,7 @@ export default async function plugin(bb: BbPluginApi) {
       await bb.sdk.threads.spawn({
         projectId: bbProjectId,
         environment: { type: "project-default" },
-        prompt: fillPromptTemplate(String(current.startPrompt ?? ""), { number, title }),
+        prompt: fillPromptTemplate(String(current.startPrompt ?? ""), { number, title, workspace: target.ws.slug }),
         title: `${number} · ${title}`.slice(0, 200),
         pluginMetadata: { storyId: id, number, workspace: target.ws.slug, source: "spawn", branch: null },
       } as never),
@@ -836,7 +836,7 @@ export default async function plugin(bb: BbPluginApi) {
       const base = serverUrl(preferences.appUrl);
       const next = { ...preferences, appUrl: base };
       await auth.updatePreferences(base, async () => {
-        await bb.storage.kv.set("connection-preferences", next);
+        await saveConnectionPreferences(bb, next);
         current = next;
       });
       return { ok: true as const };

@@ -4,12 +4,13 @@ import { join } from "node:path";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import { DEFAULT_APP_URL, serverUrl, SlicemapError } from "./oauth.ts";
+import { DEFAULT_START_PROMPT } from "./refs.ts";
 
 const address = z.string().max(2048);
 const prompt = z.string().max(4000);
 export const preferencesSchema = z.object({
   appUrl: address.default(DEFAULT_APP_URL),
-  startPrompt: prompt.default("/sm-walk {number}"),
+  startPrompt: prompt.default(DEFAULT_START_PROMPT),
 });
 type Preferences = z.infer<typeof preferencesSchema>;
 
@@ -49,13 +50,20 @@ async function legacyPreferences(bb: BbPluginApi): Promise<Partial<Preferences>>
   } finally { db?.close(); }
 }
 
+export async function saveConnectionPreferences(bb: BbPluginApi, preferences: Preferences) {
+  await bb.storage.kv.set("connection-preferences", { ...preferences, promptVersion: 2 });
+}
+
 export async function loadConnectionPreferences(bb: BbPluginApi): Promise<Preferences> {
-  const current = validFields(await bb.storage.kv.get("connection-preferences"));
-  if (current.appUrl !== undefined && current.startPrompt !== undefined) return current as Preferences;
-  const legacy = await legacyPreferences(bb);
+  const stored = await bb.storage.kv.get("connection-preferences");
+  const current = validFields(stored);
+  const complete = current.appUrl !== undefined && current.startPrompt !== undefined;
+  const upgraded = typeof stored === "object" && stored !== null && "promptVersion" in stored && stored.promptVersion === 2;
+  if (complete && upgraded) return preferencesSchema.parse(current);
+  const legacy = complete ? {} : await legacyPreferences(bb);
   const next = preferencesSchema.parse({ ...legacy, ...current });
-  // Persist only the whitelist, once; neither unrelated settings nor keys
-  // enter the new store. Subsequent loads never reopen the old database.
-  await bb.storage.kv.set("connection-preferences", next);
+  // Only the exact former factory value is replaced, and only on the first upgrade.
+  if (!upgraded && next.startPrompt === "/sm-walk {number}") next.startPrompt = DEFAULT_START_PROMPT;
+  await saveConnectionPreferences(bb, next);
   return next;
 }

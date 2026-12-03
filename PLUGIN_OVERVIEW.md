@@ -5,7 +5,7 @@ Slicemap inside bb: every thread knows which story of your product map it works 
 - A row under each thread's header with the story number, title, stage and how many acceptance criteria are done.
 - Click it for the story card: criteria you can tick, the current stage checklist, linked notes, estimate and actual minutes, Open in Slicemap, Change story and Unlink.
 - A thread without a story offers Link a story: the active release first, or search the whole map by number or title.
-- A Slicemap page in the sidebar: per bb project, the stories of a release grouped by stage, the next story, and Start thread, which opens a thread with your prompt (default `/sm-walk SM-142`) already linked to the story.
+- A Slicemap page in the sidebar: per bb project, the stories of a release grouped by stage, the next story, and Start thread, which opens a thread with your prompt (by default, load the Slicemap `sm-walk` skill for the selected story and workspace) already linked to the story.
 - `bb slicemap story | link | unlink | next` for agents, and a skill that tells them when to link.
 
 ## How a thread gets its story

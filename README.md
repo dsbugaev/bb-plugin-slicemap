@@ -4,10 +4,10 @@ A [bb](https://getbb.app) plugin for [Slicemap](https://slicemap.dev): each thre
 
 ## Setup
 
-Install the first release from GitHub:
+Install the release from GitHub:
 
 ```sh
-bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.1.0
+bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.1.1
 ```
 
 Open **Settings → Plugins → Slicemap → Connect Slicemap**. Sign in or register
@@ -17,7 +17,7 @@ display name when the server supplies it. **Change workspaces**
 starts a new consent without discarding the previous connection on cancellation;
 **Disconnect** revokes the grant in Slicemap before removing the local session.
 
-**Start thread prompt** defaults to `/sm-walk {number}`. The server address
+**Start thread prompt** asks the agent to load the `sm-walk` skill through the Slicemap tool `slicemap_skill` for the selected story and workspace. Connect the agent to Slicemap to use this default. Custom prompts can include `{number}`, `{title}` and `{workspace}`. The server address
 defaults to `https://app.slicemap.dev`; a closed **Advanced** section contains
 the override for another instance. Use HTTPS, or loopback HTTP for local testing.
 Disconnect before changing servers. No keys or tokens are entered in settings.

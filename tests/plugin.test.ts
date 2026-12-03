@@ -73,7 +73,9 @@ test("real SDK routes, private persistence, several spaces, map/card actions and
   await harness.behavior.callRpc("toggle_criterion", { workspace: "beta", storyId: "story-beta", criteriaId: "00000000-0000-4000-8000-000000000001", done: true });
   assert.equal(fixture.calls.at(-1)?.params.workspace, "beta");
   assert.deepEqual(await harness.behavior.callRpc("start_thread", { bbProjectId: "p1", storyId: "story-beta" }), { threadId: "new-thread" });
-  assert.equal((harness.inspection.sdk.callsTo("threads.spawn").at(-1)?.[0] as any).pluginMetadata?.workspace, "beta");
+  const spawned = harness.inspection.sdk.callsTo("threads.spawn").at(-1)?.[0] as any;
+  assert.equal(spawned.pluginMetadata.workspace, "beta");
+  assert.equal(spawned.prompt, 'Call the Slicemap tool slicemap_skill with name "sm-walk". Follow that skill for story BB-1 in workspace beta.');
   const cliStory = await harness.behavior.runCli(["story", "AA-1", "--json"], { projectId: "p1" });
   assert.equal(cliStory.exitCode, 0);
   assert.equal(JSON.parse(cliStory.stdout).story.workspace, "alpha", "an inferred bb-project preference still allows another workspace's story");
