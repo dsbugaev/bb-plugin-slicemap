@@ -4,11 +4,14 @@ A [bb](https://getbb.app) plugin for [Slicemap](https://slicemap.dev): each thre
 
 ## Setup
 
-Install the release from GitHub:
+Install it from the bb marketplace ([listing](https://getbb.app/marketplace/slicemap)):
 
 ```sh
-bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.3.0
+bb plugin install slicemap
 ```
+
+A marketplace install follows new releases. To pin one release instead, install its tag from GitHub:
+`bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.3.1`. A pinned install stays on that release.
 
 Open **Settings → Plugins → Slicemap → Connect Slicemap**. Sign in or register
 in the browser, choose one or more workspaces and allow access. bb exchanges

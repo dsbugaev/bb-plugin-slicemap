@@ -1,15 +1,13 @@
-Slicemap inside bb: every thread knows which story of your product map it works on, and the release's stories start threads.
+[Slicemap](https://slicemap.dev) is a product map for building with a coding agent. The agent plans stories with acceptance criteria, takes the next one and closes it once every criterion is checked. This plugin puts that map next to the bb threads where your agents work.
 
 ## What you get
 
-- A row under each thread's header with the story number, title, stage and how many acceptance criteria are done.
-- Click it for the story card: criteria you can tick, the current stage checklist, linked notes, estimate and actual minutes, Open in Slicemap, Change story and Unlink.
-- In the story card, **Что дальше?** (What's next?) asks the agent for the next step in the same thread. The plugin checks the linked workspace, project, map and story with Slicemap before sending. With read-only access the agent is asked to explain the next step without changing the map.
-- If the linked workspace becomes unavailable, use Change story in the row to pick a replacement from an available project, or Unlink to remove the link.
-- A thread without a story offers Link a story: the active release first, or search the whole map by number or title.
-- A Slicemap page in the sidebar: per bb project, the stories of a release grouped by stage, the next story, and Start thread, which opens a thread with your prompt (by default, load the Slicemap `sm-walk` skill for the selected story and workspace) already linked to the story.
-- Choices inside the conversation. A simple question has buttons. For a comparison you can change the criteria weights, see the ranking update and send your choice to the same thread.
-- `bb slicemap story | link | unlink | next` for agents, and a skill that tells them when to link.
+- **The story under the thread header.** Its number, title, stage and how many acceptance criteria are done.
+- **The story card.** Click the row to tick criteria, check the current stage’s checklist, read linked notes and compare the agent’s estimate with the minutes it worked. Open in Slicemap, Change story and Unlink are on the card.
+- **What’s next.** **Что дальше?** in the card asks the agent in the same thread for the next step on this story. It needs the Slicemap navigator on your server; without it, the card says the navigator is unavailable.
+- **The Slicemap page in bb’s sidebar.** For each bb project: a release grouped by stage, the next story, and **Start thread** next to every story. The new thread is linked to its story and starts with your prompt. By default the agent loads Slicemap’s `sm-walk` workflow for that story.
+- **Choices inside the conversation.** When an agent needs your decision, its reply shows a card: buttons for a simple choice, or options scored against criteria whose weights you can change. Your pick goes to the same thread.
+- **For agents.** `bb slicemap story | link | unlink | next` and a skill that tells agents when to link a thread to its story.
 
 ## How a thread gets its story
 
@@ -18,8 +16,15 @@ Slicemap inside bb: every thread knows which story of your product map it works 
 3. A thread title with the number in capitals, such as `SM-98: fix tz`.
 4. Linked by hand from the header row or with `bb slicemap link`. Unlink stops detection for that thread.
 
+## Get started
+
+1. Create an account at [app.slicemap.dev](https://app.slicemap.dev). The beta is free.
+2. In bb, open **Settings → Plugins → Slicemap**, choose **Connect Slicemap**, sign in in the browser and pick your workspaces.
+3. Connect each agent you run in bb, such as Claude Code or Codex, to Slicemap, so it can change stories, stages and notes. [The guide](https://slicemap.dev/docs/agent/bb/) has the steps.
+4. Link a repository to its Slicemap project: choose the project on the Slicemap page, or ask your agent to add `.slicemap.json` with Slicemap’s `sm-init` workflow.
+
 ## Requirements
 
-- Connect Slicemap once through the browser in the plugin settings and select your workspaces. Tokens stay on the local bb server and renew automatically. Use Change workspaces to choose again, or Disconnect to revoke access.
-- The Slicemap instance must provide browser sign-in with dynamic client registration and PKCE S256. The default server is app.slicemap.dev; an address override lives in the closed Advanced settings.
-- bb projects find their Slicemap project through `.slicemap.json` in the repository (created when you ask your Slicemap agent to link the repository), or you choose it on the Slicemap page. If the file names a different server, the page asks you to choose before opening a map.
+- A Slicemap account. The plugin signs in through the browser; tokens stay on your bb server and renew on their own. Disconnect revokes access.
+- The plugin links threads, shows stories and ticks criteria. Agents change the map through their own Slicemap connection.
+- A self-hosted Slicemap server goes under **Advanced** in the plugin settings. It must support browser sign-in for apps (OAuth 2.1 with dynamic client registration).

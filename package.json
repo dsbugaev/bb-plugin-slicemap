@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-slicemap",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "type": "module",
   "engines": {
     "bb": ">=0.50",
@@ -8,7 +8,7 @@
   },
   "bb": {
     "name": "Slicemap",
-    "description": "Link bb threads to Slicemap stories, track acceptance criteria, and start a thread from your release board.",
+    "description": "Give every agent thread its story and acceptance criteria, and start the next story of your release in one click. A row under the thread header shows the story’s stage and how many criteria are done; open it to tick criteria, read linked notes and compare the agent’s estimate with the minutes it worked. The Slicemap page lists a release by stage, with the next story and a Start thread button for every story. Agents can ask you to choose in their reply, with options scored against criteria whose weights you set. Needs a Slicemap account (free beta); agents change the map through their own Slicemap connection.",
     "branding": {
       "icon": "./assets/mark.svg",
       "experimental_icons": {
@@ -57,11 +57,18 @@
     "vaul": "^1.1.2",
     "vitest": "^5.1.2"
   },
-  "description": "Slicemap inside bb: each thread shows the story it works on, and the release's stories start threads.",
+  "description": "Give every agent thread its story and acceptance criteria, and start the next story of your release in one click.",
   "keywords": [
     "bb-plugin",
-    "slicemap",
     "story-mapping",
+    "user-stories",
+    "acceptance-criteria",
+    "product-planning",
+    "release-planning",
+    "backlog",
+    "roadmap",
+    "specs",
+    "coding-agents",
     "user-story-map"
   ],
   "license": "MIT",
@@ -76,6 +83,11 @@
     "category": "tasks-and-workflows",
     "secondaryCategories": [
       "thread-content"
+    ],
+    "screenshots": [
+      "./screenshots/story-card.png",
+      "./screenshots/release-page.png",
+      "./screenshots/decision-card.png"
     ]
   },
   "repository": {
