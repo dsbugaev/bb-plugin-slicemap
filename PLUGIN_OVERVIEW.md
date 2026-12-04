@@ -4,7 +4,7 @@
 
 - **The story under the thread header.** Its number, title, stage and how many acceptance criteria are done.
 - **The story card.** Click the row to tick criteria, check the current stage’s checklist, read linked notes and compare the agent’s estimate with the minutes it worked. Open in Slicemap, Change story and Unlink are on the card.
-- **What’s next.** **Что дальше?** in the card asks the agent in the same thread for the next step on this story. It needs the Slicemap navigator on your server; without it, the card says the navigator is unavailable.
+- **What's next?** Ask the agent in the same thread for the next step on this story. It needs the Slicemap navigator on your server; without it, the card says the navigator is unavailable.
 - **The Slicemap page in bb’s sidebar.** For each bb project: a release grouped by stage, the next story, and **Start thread** next to every story. The new thread is linked to its story and starts with your prompt. By default the agent loads Slicemap’s `sm-walk` workflow for that story.
 - **Choices inside the conversation.** When an agent needs your decision, its reply shows a card: buttons for a simple choice, or options scored against criteria whose weights you can change. Your pick goes to the same thread.
 - **For agents.** `bb slicemap story | link | unlink | next` and a skill that tells agents when to link a thread to its story.

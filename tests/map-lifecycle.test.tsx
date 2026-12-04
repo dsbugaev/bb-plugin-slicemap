@@ -272,20 +272,20 @@ it("opens the navigator only on click, retries a failed request and sends once w
     thread_story: () => card,
     story_next: (input: unknown) => {
       expect(input).toEqual({ threadId: "t1", storyUrl: card.story.url });
-      if (++count === 1) throw new Error("Навигатор недоступен");
+      if (++count === 1) throw new Error("The story navigator is unavailable on this Slicemap server.");
       return request.promise;
     },
   } });
   fireEvent.click(await slot.findByRole("button", { name: /Slicemap story AA-1/ }));
-  const next = await slot.findByRole("button", { name: "Что дальше?" });
+  const next = await slot.findByRole("button", { name: "What's next?" });
   expect(count).toBe(0);
   fireEvent.click(next);
-  await slot.findByRole("alert");
+  expect((await slot.findByRole("alert")).textContent).toBe("The story navigator is unavailable on this Slicemap server.");
   fireEvent.click(next);
-  const pending = await slot.findByRole("button", { name: "Отправляем…" });
+  const pending = await slot.findByRole("button", { name: "Sending…" });
   fireEvent.click(pending);
   expect(count).toBe(2);
   await act(async () => { request.resolve({ sent: true }); });
-  expect((await slot.findByRole("button", { name: "Отправлено в тред" })).hasAttribute("disabled")).toBe(true);
+  expect((await slot.findByRole("button", { name: "Sent to thread" })).hasAttribute("disabled")).toBe(true);
   slot.lifecycle.unmount();
 });

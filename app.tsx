@@ -575,7 +575,7 @@ function StoryNextButton({ rpc, threadId, storyUrl }: { rpc: Rpc; threadId: stri
   return (
     <>
       <Button size="sm" onClick={send} disabled={status !== "idle"}>
-        {status === "sending" ? "Отправляем…" : status === "sent" ? "Отправлено в тред" : "Что дальше?"}
+        {status === "sending" ? "Sending…" : status === "sent" ? "Sent to thread" : "What's next?"}
       </Button>
       {error && <span role="alert" className="text-xs text-destructive">{error}</span>}
     </>

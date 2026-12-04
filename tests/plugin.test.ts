@@ -169,11 +169,11 @@ test("the navigator checks the exact linked story before sending the same thread
   await connect({ workspaces: ["beta"] });
   const { story } = await harness.behavior.callRpc("link_story", { threadId: "t1", story: "BB-1", workspace: "beta" }) as any;
   const click = (storyUrl = story.url) => harness.behavior.callRpc("story_next", { threadId: "t1", storyUrl });
-  await assert.rejects(click(story.url + "different"), /Привязка/);
+  await assert.rejects(click(story.url + "different"), /linked story has changed/);
   fixture.controls.navigator = "unsupported";
-  await assert.rejects(click(), /недоступен/);
+  await assert.rejects(click(), /navigator is unavailable/);
   fixture.controls.navigator = "wrong-focus";
-  await assert.rejects(click(), /не подтвердил/);
+  await assert.rejects(click(), /could not confirm the linked story/);
   assert.equal(harness.inspection.sdk.callsTo("threads.send").length, 0);
   fixture.controls.navigator = "read-only";
   await click();
@@ -185,7 +185,7 @@ test("the navigator checks the exact linked story before sending the same thread
   assert.equal(send.threadId, "t1");
   assert.equal(send.mode, "queue-if-active");
   const text = send.input[0].text;
-  for (const part of ["slicemap_skill", "sm-next", "slicemap_flow_state", fixture.base, JSON.stringify(target), "только чтение"]) assert.ok(text.includes(part), part);
+  for (const part of ["slicemap_skill", "sm-next", "slicemap_flow_state", fixture.base, JSON.stringify(target), "read-only", "language the user has been using"]) assert.ok(text.includes(part), part);
   assert.doesNotMatch(text, /sm_oat_|sm_ort_|\/sm-next/);
 });
 
@@ -196,7 +196,7 @@ test("relinking during the flow check cancels dispatch from the obsolete card", 
   fixture.controls.beforeFlow = async () => {
     await harness.behavior.callRpc("link_story", { threadId: "t1", story: "AA-1", workspace: "alpha" });
   };
-  await assert.rejects(harness.behavior.callRpc("story_next", { threadId: "t1", storyUrl: story.url }), /Привязка/);
+  await assert.rejects(harness.behavior.callRpc("story_next", { threadId: "t1", storyUrl: story.url }), /linked story has changed/);
   assert.equal(harness.inspection.sdk.callsTo("threads.send").length, 0);
 });
 test("a removed story workspace offers only available replacement projects and allows unlinking", async (t) => {

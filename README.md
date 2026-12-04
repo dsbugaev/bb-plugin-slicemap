@@ -11,7 +11,7 @@ bb plugin install slicemap
 ```
 
 A marketplace install follows new releases. To pin one release instead, install its tag from GitHub:
-`bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.3.1`. A pinned install stays on that release.
+`bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.3.2`. A pinned install stays on that release.
 
 Open **Settings → Plugins → Slicemap → Connect Slicemap**. Sign in or register
 in the browser, choose one or more workspaces and allow access. bb exchanges
@@ -30,7 +30,7 @@ client registration and PKCE S256.
 
 ## Ask what to do next
 
-Open the linked story under the thread header and click **Что дальше?** (What's next?). The plugin asks the agent in that thread for the next step on that specific story. If the agent is busy, bb queues your question. Connect the agent to the same Slicemap server. The server needs the `sm-next` skill and `slicemap_flow_state` tool. On an older server the card explains that the navigator is unavailable.
+Open the linked story under the thread header and click **What's next?**. The plugin asks the agent in that thread for the next step on that specific story. If the agent is busy, bb queues your question. Connect the agent to the same Slicemap server. The server needs the `sm-next` skill and `slicemap_flow_state` tool. On an older server the card explains that the navigator is unavailable.
 
 ## Decisions inside a thread
 

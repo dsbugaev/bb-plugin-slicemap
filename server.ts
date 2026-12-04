@@ -758,7 +758,7 @@ export default async function plugin(bb: BbPluginApi) {
   async function sendStoryNext(threadId: string, storyUrl: string) {
     const linked = await threadStory(threadId);
     if (linked.state !== "linked" || linked.story.url !== storyUrl || !linked.story.projectSlug || !linked.story.storyMapId) {
-      throw new Error("Привязка истории изменилась. Откройте её карточку заново.");
+      throw new Error("The linked story has changed. Reopen the story card.");
     }
     const server = appUrl();
     const { workspace, projectSlug, storyMapId, id: storyId } = linked.story;
@@ -768,24 +768,24 @@ export default async function plugin(bb: BbPluginApi) {
       flow = asRecord(await auth.rpc("slicemap_flow_state", target));
     } catch (cause) {
       if (cause instanceof SlicemapError && cause.code === "unknown_tool") {
-        throw new Error("На этом сервере Slicemap навигатор «Что дальше?» ещё недоступен.");
+        throw new Error("The story navigator is unavailable on this Slicemap server.");
       }
       throw cause;
     }
     const scope = asRecord(flow?.scope);
     if (scope?.kind !== "story" || scope.workspace !== workspace || scope.projectSlug !== projectSlug ||
         scope.storyMapId !== storyMapId || asRecord(flow?.focusStory)?.id !== storyId || typeof scope.canWrite !== "boolean") {
-      throw new Error("Slicemap не подтвердил привязку к этой истории. Проверьте проект и пространство.");
+      throw new Error("Slicemap could not confirm the linked story. Check the project and workspace.");
     }
     const latest = await threadStory(threadId);
     if (latest.state !== "linked" || latest.story.url !== storyUrl || appUrl() !== server) {
-      throw new Error("Привязка истории изменилась. Откройте её карточку заново.");
+      throw new Error("The linked story has changed. Reopen the story card.");
     }
     const text = [
-      "Что дальше по этой истории? Получи навык sm-next через slicemap_skill и следуй ему.",
-      `Проверенная привязка bb на сервере ${server}. Вызови slicemap_flow_state с параметрами ${JSON.stringify(target)}.`,
-      "Если подключение агента ведёт на другой сервер или выбранная история недоступна, остановись и сообщи об этом.",
-      ...(scope.canWrite ? [] : ["У подключения bb только чтение. Объясни следующий шаг без изменений на карте."]),
+      "What's next for this story? Load sm-next using slicemap_skill and follow it. Reply in the language the user has been using in this thread.",
+      `bb verified this story on ${server}. Call slicemap_flow_state with ${JSON.stringify(target)}.`,
+      "If your connection uses another server or the linked story is unavailable, stop and tell the user.",
+      ...(scope.canWrite ? [] : ["The bb connection is read-only. Explain the next step without changing the map."]),
     ].join("\n");
     await bb.sdk.threads.send({ threadId, mode: "queue-if-active", input: [{ type: "text", mentions: [], text }] });
     return { sent: true as const };
