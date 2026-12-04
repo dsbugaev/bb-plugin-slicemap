@@ -11,7 +11,7 @@ bb plugin install slicemap
 ```
 
 A marketplace install follows new releases. To pin one release instead, install its tag from GitHub:
-`bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.3.2`. A pinned install stays on that release.
+`bb plugin install git:https://github.com/dsbugaev/bb-plugin-slicemap.git@v0.3.3`. A pinned install stays on that release.
 
 Open **Settings → Plugins → Slicemap → Connect Slicemap**. Sign in or register
 in the browser, choose one or more workspaces and allow access. bb exchanges
