@@ -156,7 +156,8 @@ export async function oauthFixture() {
       if (tool === "slicemap_search_stories") return answer({ stories: [story] });
       if (tool === "slicemap_get_story") return answer({ story });
       if (tool === "slicemap_next_story") return answer({ story, activeRelease: "Now" });
-      if (tool === "slicemap_board_snapshot") return answer({ releases: [{ name: "Now" }], statuses: [{ name: "Ready" }], epics: [{ title: "Epic", stories: [story] }] });
+      // Like the real door: the next story carries no estimate, the board snapshot does.
+      if (tool === "slicemap_board_snapshot") return answer({ releases: [{ name: "Now" }], statuses: [{ name: "Ready" }], epics: [{ title: "Epic", stories: [{ ...story, estimate: { minutes: 45, min: 30, max: 70 } }] }] });
       if (tool === "slicemap_toggle_ac_done") return answer({ ok: true });
       return send(400, { error: { code: "unknown_tool" } });
     }

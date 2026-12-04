@@ -860,16 +860,22 @@ export default async function plugin(bb: BbPluginApi) {
         ? release
         : (activeRelease ?? releaseNames[releaseNames.length - 1] ?? BACKLOG);
     const stories: StoryRow[] = [];
+    const boardRows = new Map<string, StoryRow>();
     for (const epic of list(snapshot.epics)) {
       const epicRecord = asRecord(epic);
       const epicTitle = str(epicRecord?.title);
       for (const s of list(epicRecord?.stories)) {
         const row = storyRow(s, epicTitle);
+        if (row) boardRows.set(row.id, row);
         if (row && (chosen === BACKLOG ? row.release === null : row.release === chosen)) stories.push(row);
       }
     }
     const nextRecord = asRecord(next.story);
-    const nextRow = nextRecord ? storyRow(nextRecord) : null;
+    const nextOwnRow = nextRecord ? storyRow(nextRecord) : null;
+    // slicemap_next_story leaves the estimate out; the board snapshot has it.
+    const nextRow = nextOwnRow
+      ? { ...nextOwnRow, estimateMinutes: nextOwnRow.estimateMinutes ?? boardRows.get(nextOwnRow.id)?.estimateMinutes ?? null }
+      : null;
     const criteria = list(nextRecord?.criteria).map(asRecord);
     const base = appUrl();
     return {

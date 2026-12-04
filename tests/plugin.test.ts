@@ -67,6 +67,8 @@ test("real SDK routes, private persistence, several spaces, map/card actions and
   assert.equal(board.workspace, "beta");
   assert.equal(board.stories[0].number, "BB-1");
   assert.match(board.projectUrl, /\/w\/beta\/p\/project-b$/);
+  assert.equal(board.next.story.number, "BB-1");
+  assert.equal(board.next.story.estimateMinutes, 45, "Next up shows the estimate from the board");
   const card = await harness.behavior.callRpc("link_story", { threadId: "t1", story: "BB-1", workspace: "beta" }) as any;
   assert.equal(card.state, "linked");
   assert.equal(card.story.criteria.length, 1);
